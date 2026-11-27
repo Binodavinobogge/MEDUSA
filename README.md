@@ -7,7 +7,7 @@
 **A desktop network observer for Windows.**  
 See your connections. Understand your traffic. Take action.
 
-🖥️ Windows · 🐍 Python · ⚙️ PySide6 · 📡 psutil
+Windows · Python · PySide6 · psutil
 
 **v0.4.2 · In development**
 
@@ -15,7 +15,7 @@ See your connections. Understand your traffic. Take action.
 
 ---
 
-## 🌊 What is MEDUSA?
+What is MEDUSA?
 
 **MEDUSA** puts your PC’s network activity within easy reach.
 
@@ -39,7 +39,7 @@ A deep teal-to-slate theme, an interactive radar, and an animated jellyfish give
 | 🛑 | Connection controls | Close supported connections or terminate selected processes after confirmation. |
 | 🪼 | Desktop widget | Keep only active monitored services visible in a compact panel. |
 
-### 🔌 Monitored services
+### Monitored services
 
 | Service | Port |
 | --- | --- |
@@ -51,7 +51,7 @@ A deep teal-to-slate theme, an interactive radar, and an animated jellyfish give
 
 Need more detail? Open **Tutte le porte** to explore other ports, filter by protocol or IP family, and search by process, PID, port, or address.
 
-## 🪼 Small when you need it
+## Small when you need it
 
 Click **Diventa widget** to switch to a compact desktop panel.
 
@@ -63,25 +63,24 @@ Click **Diventa widget** to switch to a compact desktop panel.
 
 The widget covers the five monitored services; the full socket inventory remains available in the main window. Monitoring continues while hidden radar and traffic animations are suspended.
 
-## 🎯 A radar you can interact with
+## A radar you can interact with
 
 Click a radar point to open its connection details. Hover over the central jellyfish to see public and local IP information, or click it for quick actions:
 
-- 📋 **Copy public IP** when available.
-- 🔄 **Refresh public IP** after a network or VPN change.
-- 🪼 **Become a widget** without returning to the sidebar.
+- **Copy public IP** when available.
+-  **Refresh public IP** after a network or VPN change.
+-  **Become a widget** without returning to the sidebar.
 
 With the radar focused, press **Enter** or **Space** to open the mascot menu. Use the left/right arrow keys to select endpoints.
 
 The radar arranges observed endpoints visually. It is not a geographical map and does not perform active network scans.
 
-## 🚀 Get started
+## Get started
 
 ### Requirements
 
 - **Windows**
 - **Python 3.10 or later, 64-bit**
-- Internet access for the initial dependency installation
 
 ### Quick launch
 
@@ -112,7 +111,7 @@ To launch again:
 
 The interface currently uses Italian labels. Close older copies before launching an update; the sidebar and terminal identify the running version.
 
-## 🛑 Connection and process controls
+## Connection and process controls
 
 ### Close one connection
 
@@ -126,7 +125,7 @@ Select a row and choose **Termina processo**. Review the process name and PID be
 
 On Windows, this terminates the process and closes its connections. **Unsaved work may be lost.** MEDUSA verifies process identity, excludes itself and PIDs 0–4, and reports permission errors. These exclusions do not cover every critical system process. Child processes are not automatically terminated, and services may restart independently.
 
-## 🌐 Public IP and privacy
+## Public IP and privacy
 
 MEDUSA checks its public IP through **ipify** at startup and every **60 seconds**. You can also request an update manually. Failed lookups display **Non disponibile**.
 
@@ -136,7 +135,7 @@ With VPN split tunneling, proxies, or application-specific routing, other applic
 
 Window preferences are stored locally. Connection history is not saved as a persistent log.
 
-## 📊 Reading the activity
+## Reading the activity
 
 | Indicator | Meaning |
 | --- | --- |
@@ -168,7 +167,7 @@ Offline tests cover monitoring, socket inventories, identity checks, action hand
 
 </details>
 
-## 🚧 Project status
+## Project status
 
 MEDUSA is actively being developed as an approachable **network visibility and control tool**—useful for quick desktop checks and for learning how a PC communicates.
 
@@ -180,7 +179,7 @@ It is not an antivirus, firewall, or intrusion detection system. Animations and 
 
 <div align="center">
 
-### 🪼 Observe. Understand. React.
+### Observe. Understand. React.
 
 *Something is always moving beneath the surface.*
 
