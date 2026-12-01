@@ -1,0 +1,81 @@
+"""Record newly observed local TCP listeners without a graphical session."""
+
+import argparse
+from contextlib import closing
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sqlite3
+import time
+
+import psutil
+
+from core.network_monitor import get_network_snapshot
+
+
+def monitor(database: Path, interval: float) -> None:
+    database.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(database)) as store:
+        store.execute(
+            """
+            CREATE TABLE IF NOT EXISTS cases (
+                id INTEGER PRIMARY KEY,
+                observed_at TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                evidence TEXT NOT NULL
+            )
+            """
+        )
+        previous = None
+        print(f"MEDUSA Detect · {database}", flush=True)
+
+        while True:
+            try:
+                inventory = get_network_snapshot()["socket_inventory"]
+            except (psutil.Error, OSError) as error:
+                print(f"Raccolta temporaneamente indisponibile: {error}", flush=True)
+                time.sleep(interval)
+                continue
+
+            listeners = {
+                (row["local"], row["pid"], row["process_created"]): row
+                for row in inventory
+                if row["listening"]
+            }
+            if previous is None:
+                print("Inventario iniziale acquisito.", flush=True)
+            else:
+                new_listeners = [row for key, row in listeners.items() if key not in previous]
+                if new_listeners:
+                    observed_at = datetime.now(timezone.utc).isoformat()
+                    with store:
+                        store.executemany(
+                            "INSERT INTO cases (observed_at, kind, evidence) VALUES (?, ?, ?)",
+                            [
+                                (observed_at, "new_listener", json.dumps(row, ensure_ascii=False))
+                                for row in new_listeners
+                            ],
+                        )
+                    for row in new_listeners:
+                        print(f"{observed_at} · {row['local']} · {row['process']}", flush=True)
+
+            previous = set(listeners)
+            time.sleep(interval)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--db", type=Path, default=Path.home() / ".medusa" / "detect.sqlite3")
+    parser.add_argument("--interval", type=float, default=2.0, help="Seconds between samples")
+    args = parser.parse_args()
+    if not 0 < args.interval < float("inf"):
+        parser.error("--interval must be a positive, finite number")
+
+    try:
+        monitor(args.db.resolve(), args.interval)
+    except KeyboardInterrupt:
+        print("\nMonitoraggio terminato.")
+
+
+if __name__ == "__main__":
+    main()
