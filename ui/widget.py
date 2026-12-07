@@ -18,7 +18,7 @@ from core import case_view
 from core.network_monitor import MONITORED_PORTS
 from core.network_worker import NetworkWorker
 from core.public_ip import PublicIPLookup
-from core.connection_control import target_from_row, close_connection, process_target_from_row, terminate_process
+from core.connection_control import target_from_row, close_connection, process_target_from_row, terminate_process, is_admin, ADMIN_REQUIRED
 from ui.graphics import Radar, Jellyfish, TrafficChart, StatusLamp, speed, ASSET
 
 
@@ -232,6 +232,7 @@ class ServiceSection(Section):
             try:
                 target_from_row(c)
                 if sys.platform!='win32':raise ValueError('Disponibile solo su Windows.')
+                if not is_admin():raise ValueError(ADMIN_REQUIRED)
                 self.close_button.setEnabled(True);self.close_button.setToolTip('Chiudi questa sessione TCP IPv4')
             except (ValueError,KeyError,TypeError) as exc:self.close_button.setToolTip(str(exc))
             self.detail.setText(f'Locale  {c.get("local","—")}   →   Remoto  {c.get("remote","—")}')
@@ -403,6 +404,7 @@ class PortsSection(Section):
             try:
                 validator(r)
                 if windows_only and sys.platform!='win32':raise ValueError('Disponibile solo su Windows.')
+                if windows_only and not is_admin():raise ValueError(ADMIN_REQUIRED)
                 button.setEnabled(True);button.setToolTip('')
             except (ValueError,TypeError,KeyError) as exc:button.setToolTip(str(exc))
 
@@ -733,6 +735,8 @@ class MedusaWidget(QWidget):
         try:target=target_from_row(row)
         except (ValueError,KeyError,TypeError) as exc:
             QMessageBox.information(self,'Chiusura non disponibile',str(exc));return
+        if not is_admin():
+            QMessageBox.information(self,'Chiusura non disponibile',ADMIN_REQUIRED);return
         box=QMessageBox(self);box.setWindowTitle('Chiudi connessione')
         box.setIcon(QMessageBox.Warning)
         box.setText(f'{service} · {row.get("process","—")} · PID {target.pid}')

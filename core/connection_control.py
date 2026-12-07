@@ -7,6 +7,17 @@ from dataclasses import dataclass
 import psutil
 
 
+ADMIN_REQUIRED = ('Chiudere una connessione richiede privilegi di amministratore: '
+                  'riavvia MEDUSA con AVVIA_MEDUSA_ADMIN.bat.')
+
+
+def is_admin():
+    """True when the process runs elevated on Windows. Always False elsewhere."""
+    if sys.platform!='win32':return False
+    try:return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except (AttributeError,OSError):return False
+
+
 @dataclass(frozen=True)
 class ConnectionTarget:
     pid: int
@@ -48,7 +59,7 @@ def native_delete(target):
     api.argtypes=[ctypes.POINTER(TcpRow)];api.restype=ctypes.c_uint32
     row=make_tcp_row(target)
     result=api(ctypes.byref(row))
-    if result in (5,317):raise PermissionError('Avvia MEDUSA come amministratore per chiudere connessioni.')
+    if result in (5,317):raise PermissionError(f'{ADMIN_REQUIRED} (codice Windows {result})')
     if result:raise OSError(result,ctypes.FormatError(result))
 
 

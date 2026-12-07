@@ -38,3 +38,20 @@ class ConnectionControlTests(unittest.TestCase):
         dll=Mock(SetTcpEntry=function)
         with patch.object(cc.ctypes,'WinDLL',return_value=dll,create=True):
             with self.assertRaises(PermissionError):cc.native_delete(cc.target_from_row(row()))
+
+class AdminTests(unittest.TestCase):
+    def test_access_denied_message_keeps_the_windows_code(self):
+        for code in (5,317):
+            dll=Mock(SetTcpEntry=Mock(return_value=code))
+            with patch.object(cc.ctypes,'WinDLL',return_value=dll,create=True):
+                with self.assertRaises(PermissionError) as raised:cc.native_delete(cc.target_from_row(row()))
+            self.assertIn(f'codice Windows {code}',str(raised.exception))
+            self.assertIn('AVVIA_MEDUSA_ADMIN.bat',str(raised.exception))
+    def test_is_admin_is_false_off_windows(self):
+        with patch.object(cc.sys,'platform','linux'):self.assertFalse(cc.is_admin())
+    def test_is_admin_follows_the_windows_answer(self):
+        shell=SimpleNamespace(IsUserAnAdmin=Mock(return_value=1))
+        windll=SimpleNamespace(shell32=shell)
+        with patch.object(cc.sys,'platform','win32'),patch.object(cc.ctypes,'windll',windll,create=True):
+            self.assertTrue(cc.is_admin())
+            shell.IsUserAnAdmin.return_value=0;self.assertFalse(cc.is_admin())
