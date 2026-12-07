@@ -15,6 +15,7 @@ scansionalo con SkillSpector (repository ufficiale: https://github.com/NVIDIA/sk
 ## Scelte di progetto
 - MEDUSA e' in modalita' **Detect**: osserva, registra e apre casi. Le azioni
   (chiudere connessioni, terminare processi) restano manuali e con conferma. Prevent e' rinviato.
+- Nell'interfaccia la scheda si chiama **Eventi**; internamente i record sono "casi" (tabella `cases`, `core/case_view.py`).
 - Il collector (`core/detect.py`) e' un processo indipendente dalla GUI e salva in SQLite
   (`~/.medusa/detect.sqlite3`). L'agente IA futuro leggera' dall'archivio, non dalla GUI.
 - L'agente usa solo strumenti di **sola lettura**. Se il modello e' offline, Detect continua a raccogliere.
