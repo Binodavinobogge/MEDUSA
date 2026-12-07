@@ -129,5 +129,48 @@ class ImportTests(unittest.TestCase):
             self.assertEqual(de.read_events(), [])
 
 
+# Real 1116 captured on a Windows PC with the Italian UI (EICAR test file),
+# with machine, user and path details replaced.
+REAL_1116 = (
+    "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System>"
+    "<Provider Name='Microsoft-Windows-Windows Defender'/><EventID>1116</EventID>"
+    "<TimeCreated SystemTime='2026-12-07T13:20:02.4033488Z'/><EventRecordID>4390</EventRecordID>"
+    "<Channel>Microsoft-Windows-Windows Defender/Operational</Channel><Computer>PC</Computer></System>"
+    "<EventData><Data Name='Product Name'>Microsoft Defender Antivirus</Data>"
+    "<Data Name='Detection ID'>{00000000-0000-0000-0000-000000000001}</Data>"
+    "<Data Name='Unused'></Data>"
+    "<Data Name='Threat Name'>Virus:DOS/EICAR_Test_File</Data>"
+    "<Data Name='Severity ID'>5</Data><Data Name='Severity Name'>Grave</Data>"
+    "<Data Name='Category Name'>Virus</Data><Data Name='Process Name'>Unknown</Data>"
+    "<Data Name='Detection User'>NT AUTHORITY\\SERVIZIO LOCALE</Data>"
+    "<Data Name='Path'>file:_C:\\Users\\USER\\AppData\\Local\\Temp\\eicar-test.txt</Data>"
+    "<Data Name='Action ID'>9</Data><Data Name='Action Name'>Non applicabile</Data>"
+    "<Data Name='Error Code'>0x00000000</Data>"
+    "<Data Name='Error Description'>Operazione completata. </Data></EventData></Event>"
+)
+
+
+class RealEventTests(unittest.TestCase):
+    def test_real_event_is_parsed(self):
+        [parsed] = de.parse_events(REAL_1116)
+        self.assertEqual(parsed["data"]["Threat Name"], "Virus:DOS/EICAR_Test_File")
+        self.assertEqual(parsed["data"]["Severity ID"], "5")
+
+    def test_placeholder_action_and_zero_error_are_not_reported(self):
+        store = memory_store()
+        de.import_events(store, de.parse_events(REAL_1116))
+        evidence = json.loads(cases(store)[0][1])
+        self.assertEqual(evidence["status"], "detected")
+        self.assertEqual(evidence["severity_id"], "5")
+        self.assertNotIn("action", evidence["events"][0])
+        self.assertNotIn("error_code", evidence["events"][0])
+
+    def test_unreadable_error_code_does_not_break_import(self):
+        odd = event(1118, 20, "2026-12-01T10:00:00Z", Detection_ID="{X}", Error_Code="boh")
+        store = memory_store()
+        de.import_events(store, de.parse_events(odd))
+        self.assertEqual(json.loads(cases(store)[0][1])["status"], "action_failed")
+
+
 if __name__ == "__main__":
     unittest.main()
