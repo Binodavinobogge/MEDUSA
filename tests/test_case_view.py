@@ -98,5 +98,57 @@ class RobustnessTests(unittest.TestCase):
         self.assertNotIn("", case_view.row({**case, "detail": ""}))
 
 
+def listener(local, pid=4452, process="LMS.exe", scope="Tutte le interfacce", port=16992,
+             at="2026-12-07T05:46:02+00:00"):
+    evidence = json.dumps({"local": local, "pid": pid, "process": process,
+                           "scope": scope, "port": port})
+    return case_view.describe(at, "new_listener", evidence)
+
+
+class ArrangeTests(unittest.TestCase):
+    def test_ipv4_and_ipv6_of_the_same_service_become_one_row(self):
+        rows = case_view.arrange([listener("[::]:16992"), listener("0.0.0.0:16992")])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["detail"], "[::]:16992, 0.0.0.0:16992 · LMS.exe (PID 4452)")
+
+    def test_different_programs_or_times_are_not_merged(self):
+        rows = case_view.arrange([
+            listener("0.0.0.0:16992"),
+            listener("0.0.0.0:16992", pid=9, process="other.exe"),
+            listener("0.0.0.0:16992", at="2026-12-07T06:00:00+00:00"),
+        ])
+        self.assertEqual(len(rows), 3)
+
+    def test_defender_comes_first_then_wide_scopes_then_local(self):
+        det = case_view.describe("2026-12-01T10:00:00+00:00", "defender_detection",
+                                 defender("action_taken", [DETECTED, QUARANTINED]))
+        failed = case_view.describe("2026-12-01T09:00:00+00:00", "defender_detection",
+                                    defender("action_failed", [DETECTED, FAILED]))
+        local = listener("127.0.0.1:1", scope="Solo PC", pid=1, port=1,
+                         at="2026-12-09T10:00:00+00:00")
+        wide = listener("0.0.0.0:2", scope="Tutte le interfacce", pid=2, port=2,
+                        at="2026-12-02T10:00:00+00:00")
+        iface = listener("192.168.1.5:3", scope="Interfaccia locale", pid=3, port=3,
+                         at="2026-12-03T10:00:00+00:00")
+        order = [c["priority"] for c in case_view.arrange([local, iface, det, wide, failed])]
+        self.assertEqual(order, [0, 1, 2, 3, 4])
+
+    def test_same_priority_is_sorted_newest_first(self):
+        old = listener("127.0.0.1:1", scope="Solo PC", pid=1, port=1, at="2026-12-01T10:00:00+00:00")
+        new = listener("127.0.0.1:2", scope="Solo PC", pid=2, port=2, at="2026-12-05T10:00:00+00:00")
+        rows = case_view.arrange([old, new])
+        self.assertEqual([r["detail"][:11] for r in rows], ["127.0.0.1:2", "127.0.0.1:1"])
+
+    def test_listener_without_pid_is_never_merged(self):
+        a = listener("0.0.0.0:5", pid=None, port=5)
+        b = listener("[::]:5", pid=None, port=5)
+        self.assertEqual(len(case_view.arrange([a, b])), 2)
+
+    def test_arrange_does_not_change_its_input(self):
+        a, b = listener("[::]:16992"), listener("0.0.0.0:16992")
+        case_view.arrange([a, b])
+        self.assertEqual(a["addresses"], ["[::]:16992"])
+
+
 if __name__ == "__main__":
     unittest.main()
