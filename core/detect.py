@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import sqlite3
+import sys
 import time
 
 import psutil
@@ -14,6 +15,32 @@ from core import defender_events
 from core.network_monitor import get_network_snapshot
 
 DEFENDER_INTERVAL = 30.0
+
+
+def acquire_single_instance(database: Path):
+    """Take an exclusive lock next to the database, or return None if one is held.
+
+    Two collectors on the same database would record every new port twice.
+    The operating system releases the lock when the process ends, even after
+    a crash, so a stale lock cannot keep the collector from starting.
+    The returned file must stay open for as long as the collector runs.
+    """
+    database.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(database.with_name(database.name + ".lock"), "a+")
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        return None
+    return handle
 
 
 _UNSEEN = object()
@@ -110,8 +137,15 @@ def main() -> None:
     if not 0 < args.interval < float("inf"):
         parser.error("--interval must be a positive, finite number")
 
+    database = args.db.resolve()
+    lock = acquire_single_instance(database)
+    if lock is None:
+        # Exit code 0: a second start is not a failure, so the scheduled task must not retry.
+        print("MEDUSA Detect e' gia' in esecuzione su questo archivio.", flush=True)
+        return
+
     try:
-        monitor(args.db.resolve(), args.interval)
+        monitor(database, args.interval)
     except KeyboardInterrupt:
         print("\nMonitoraggio terminato.")
 
