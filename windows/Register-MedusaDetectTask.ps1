@@ -60,6 +60,12 @@ if ($existing -and -not $Force) {
     throw "L'attivita' '$TaskName' esiste gia'. Usa -Force per sostituirla."
 }
 
+if ($existing) {
+    # Ferma l'istanza in corso, altrimenti resterebbe attiva accanto a quella nuova
+    # e ogni porta verrebbe registrata due volte.
+    Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+}
+
 $user = "$env:USERDOMAIN\$env:USERNAME"
 $action = New-ScheduledTaskAction -Execute $PythonW -Argument '-m core.detect' -WorkingDirectory $ProjectPath
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
