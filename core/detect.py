@@ -43,6 +43,37 @@ def acquire_single_instance(database: Path):
     return handle
 
 
+_UNSEEN = object()
+
+
+def find_new_listeners(previous: dict, inventory: list[dict]) -> tuple[list[dict], dict]:
+    """Compare the listening sockets with the previous sample.
+
+    A listener is identified by its address and PID. The process start time is
+    only used to tell apart a different process that reused the same PID, and
+    only when it is known on both sides: while a program is closing, the system
+    can no longer read its details, and that must not look like a new listener.
+
+    Returns the new listeners and the state to pass to the next call.
+    """
+    new, current = [], {}
+    for row in inventory:
+        if not row["listening"]:
+            continue
+        key = (row["local"], row["pid"])
+        if key in current:
+            continue
+        started = row["process_created"]
+        known = previous.get(key, _UNSEEN)
+        if known is _UNSEEN or (
+            known is not None and started is not None and known != started
+        ):
+            new.append(row)
+        # Keep the start time we already knew if this sample could not read it.
+        current[key] = started if started is not None or known is _UNSEEN else known
+    return new, current
+
+
 def monitor(database: Path, interval: float) -> None:
     database.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(database)) as store:
@@ -78,29 +109,23 @@ def monitor(database: Path, interval: float) -> None:
                 time.sleep(interval)
                 continue
 
-            listeners = {
-                (row["local"], row["pid"], row["process_created"]): row
-                for row in inventory
-                if row["listening"]
-            }
+            new_listeners, current = find_new_listeners(previous or {}, inventory)
             if previous is None:
                 print("Inventario iniziale acquisito.", flush=True)
-            else:
-                new_listeners = [row for key, row in listeners.items() if key not in previous]
-                if new_listeners:
-                    observed_at = datetime.now(timezone.utc).isoformat()
-                    with store:
-                        store.executemany(
-                            "INSERT INTO cases (observed_at, kind, evidence) VALUES (?, ?, ?)",
-                            [
-                                (observed_at, "new_listener", json.dumps(row, ensure_ascii=False))
-                                for row in new_listeners
-                            ],
-                        )
-                    for row in new_listeners:
-                        print(f"{observed_at} · {row['local']} · {row['process']}", flush=True)
+            elif new_listeners:
+                observed_at = datetime.now(timezone.utc).isoformat()
+                with store:
+                    store.executemany(
+                        "INSERT INTO cases (observed_at, kind, evidence) VALUES (?, ?, ?)",
+                        [
+                            (observed_at, "new_listener", json.dumps(row, ensure_ascii=False))
+                            for row in new_listeners
+                        ],
+                    )
+                for row in new_listeners:
+                    print(f"{observed_at} · {row['local']} · {row['process']}", flush=True)
 
-            previous = set(listeners)
+            previous = current
             time.sleep(interval)
 
 
