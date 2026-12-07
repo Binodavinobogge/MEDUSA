@@ -117,6 +117,8 @@ The interface currently uses Italian labels. Close older copies before launching
 
 Select a supported connection and choose **Chiudi connessione**. Review its process and endpoints before confirming.
 
+Windows only lets an elevated process delete a TCP connection. Start MEDUSA with `AVVIA_MEDUSA_ADMIN.bat` (it asks for administrator rights) to use **Chiudi connessione**; in a normal session the button is disabled and its tooltip says why. **Termina processo** does not need elevation for your own processes.
+
 This currently supports **established TCP IPv4 connections on Windows** and requires administrator privileges. It interrupts the session without terminating the application or adding a firewall rule. The application may reconnect immediately. UDP, IPv6, and listening sockets are not supported by this action.
 
 ### Stop a process
