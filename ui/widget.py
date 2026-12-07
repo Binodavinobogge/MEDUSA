@@ -299,21 +299,22 @@ class CasesSection(Section):
             self.status.setText('Archivio Detect non ancora disponibile.')
             return
 
+        query = 'SELECT observed_at, kind, evidence FROM cases WHERE kind {} ? ORDER BY id DESC LIMIT ?'
         try:
             uri = self.database.as_uri() + '?mode=ro'
             with closing(sqlite3.connect(uri, uri=True, timeout=0.1)) as db:
-                records = db.execute(
-                    'SELECT observed_at, kind, evidence FROM cases ORDER BY id DESC LIMIT 100'
-                ).fetchall()
+                # Defender cases are always loaded, so a busy port log cannot push them out.
+                records = (
+                    db.execute(query.format('='), ('defender_detection', 100)).fetchall()
+                    + db.execute(query.format('!='), ('defender_detection', 300)).fetchall()
+                )
         except sqlite3.Error:
             self.status.setText('Archivio Detect non leggibile. Riprova con Aggiorna.')
             return
 
-        for observed_at, kind, raw_evidence in records:
-            case = case_view.describe(observed_at, kind, raw_evidence)
-            if case is None:
-                continue
-
+        described = (case_view.describe(*record) for record in records)
+        cases = case_view.arrange([case for case in described if case is not None])[:200]
+        for case in cases:
             row = self.table.rowCount()
             self.table.insertRow(row)
             for column, text in enumerate(case_view.row(case)[:TABLE_COLUMNS]):
@@ -324,7 +325,7 @@ class CasesSection(Section):
                 self.table.setItem(row, column, item)
 
         if records:
-            self.status.setText(f'{self.table.rowCount()} casi mostrati · ultimi 100 rilevamenti')
+            self.status.setText(f'{self.table.rowCount()} casi · i più importanti in alto')
         else:
             self.status.setText('Nessuna rilevazione salvata.')
 
