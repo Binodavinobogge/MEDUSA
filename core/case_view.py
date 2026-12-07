@@ -87,6 +87,47 @@ def _defender(evidence: dict) -> dict:
     }
 
 
+def _human_size(size) -> str | None:
+    if not isinstance(size, (int, float)):
+        return None
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+
+
+def _file(evidence: dict) -> dict:
+    signature = evidence.get("signature")
+    signer = evidence.get("signer")
+    host = evidence.get("origin_host")
+    from_internet = evidence.get("zone_id") == 3 or bool(host)
+
+    invalid = signature not in (None, "Valid", "NotSigned")
+    if invalid:
+        priority, signature_text = 1, f"Firma digitale non valida ({signature})"
+    elif signature == "NotSigned":
+        priority, signature_text = (2 if from_internet else 3), "Non firmato"
+    elif signature == "Valid":
+        priority, signature_text = 4, f"Firmato da {signer}" if signer else "Firma valida"
+    else:
+        priority, signature_text = (3 if from_internet else 4), None
+
+    origin_text = None
+    if from_internet:
+        origin_text = f"scaricato da {host}" if host else "proveniente da Internet"
+    outcome = _join("Da verificare" if priority <= 3 else None, signature_text, origin_text)
+
+    sha = evidence.get("sha256")
+    return {
+        "source": "MEDUSA Detect (file)",
+        "event": f"Nuovo file: {evidence.get('name') or 'senza nome'}",
+        "detail": _join(evidence.get("type"), evidence.get("folder"), _human_size(evidence.get("size"))),
+        "priority": priority,
+        "outcome": outcome or "Nessun segnale particolare",
+        "proof": f"SHA-256 {sha}" if sha else "SHA-256 non calcolato (file troppo grande o non leggibile)",
+    }
+
+
 def _unknown(kind: str, evidence: dict) -> dict:
     return {
         "priority": 5,
@@ -112,6 +153,8 @@ def describe(observed_at: str, kind: str, raw_evidence: str) -> dict | None:
         fields = _listener(evidence)
     elif kind == "defender_detection":
         fields = _defender(evidence)
+    elif kind == "new_file":
+        fields = _file(evidence)
     else:
         fields = _unknown(kind, evidence)
     return {

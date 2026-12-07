@@ -28,6 +28,10 @@ Non fare force-push su `main` e non cancellare branch o PR senza richiesta.
   (`~/.medusa/detect.sqlite3`). L'agente IA futuro leggera' dall'archivio, non dalla GUI.
 - L'agente usa solo strumenti di **sola lettura**. Se il modello e' offline, Detect continua a raccogliere.
 - VirusTotal e' opzionale e spento di default: invia solo l'indicatore necessario.
+- Il monitor dei file (`core/file_monitor.py`) NON e' un antivirus: non giudica se un file e' malevolo. Registra fatti
+  (SHA-256, firma digitale, provenienza da Internet, cartella) sui file nuovi di tipo interessante; il rilevamento resta a
+  Microsoft Defender. Descrizione pubblica onesta: "monitor di rete e di sicurezza locale". Mai scrivere "antivirus",
+  "come Avast" o "il primo open source" nei testi pubblici.
 - Il restyling completo della UI si fa alla fine.
 - L'utente vuole capire ogni passaggio: spiega cosa fa ogni modifica e tieni distinti codice su GitHub,
   modifiche locali, test simulati e prove sul PC Windows.

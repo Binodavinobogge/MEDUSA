@@ -300,14 +300,16 @@ class CasesSection(Section):
             self.status.setText('Archivio Detect non ancora disponibile.')
             return
 
-        query = 'SELECT observed_at, kind, evidence FROM cases WHERE kind {} ? ORDER BY id DESC LIMIT ?'
+        query = 'SELECT observed_at, kind, evidence FROM cases WHERE {} ORDER BY id DESC LIMIT ?'
         try:
             uri = self.database.as_uri() + '?mode=ro'
             with closing(sqlite3.connect(uri, uri=True, timeout=0.1)) as db:
-                # Defender cases are always loaded, so a busy port log cannot push them out.
+                # Defender and file events are loaded on their own, so a busy port
+                # log cannot push them out of the list.
                 records = (
-                    db.execute(query.format('='), ('defender_detection', 100)).fetchall()
-                    + db.execute(query.format('!='), ('defender_detection', 300)).fetchall()
+                    db.execute(query.format('kind = ?'), ('defender_detection', 100)).fetchall()
+                    + db.execute(query.format('kind = ?'), ('new_file', 200)).fetchall()
+                    + db.execute(query.format('kind NOT IN (?, ?)'), ('defender_detection', 'new_file', 300)).fetchall()
                 )
         except sqlite3.Error:
             self.status.setText('Archivio Detect non leggibile. Riprova con Aggiorna.')
