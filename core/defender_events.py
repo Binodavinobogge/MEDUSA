@@ -115,7 +115,19 @@ def read_events(limit: int = 200) -> list[dict]:
     return parse_events(result.stdout)
 
 
+def _is_error(code: str) -> bool:
+    try:
+        return int(code, 16) != 0
+    except ValueError:
+        return bool(code)
+
+
 def _event_summary(event: dict) -> dict:
+    """Short, language-independent description of one event.
+
+    The action is read only from 1117 (1116 carries a placeholder such as
+    "Non applicabile") and an error only when the code is not zero.
+    """
     data = event["data"]
     summary = {
         "record_id": event["record_id"],
@@ -123,13 +135,15 @@ def _event_summary(event: dict) -> dict:
         "meaning": EVENT_MEANING[event["event_id"]],
         "time": event["time"],
     }
-    for key, field in (
-        ("action", "Action Name"),
-        ("error_code", "Error Code"),
-        ("error", "Error Description"),
-    ):
-        if data.get(field):
-            summary[key] = data[field]
+    if event["event_id"] == 1117 and data.get("Action Name"):
+        summary["action"] = data["Action Name"]
+        if data.get("Action ID"):
+            summary["action_id"] = data["Action ID"]
+    error_code = data.get("Error Code", "")
+    if event["event_id"] != 1116 and _is_error(error_code):
+        summary["error_code"] = error_code
+        if data.get("Error Description"):
+            summary["error"] = data["Error Description"]
     return summary
 
 
@@ -153,6 +167,7 @@ def _build_evidence(events: list[dict]) -> dict:
         "detection_id": base.get("Detection ID"),
         "threat": base.get("Threat Name"),
         "severity": base.get("Severity Name"),
+        "severity_id": base.get("Severity ID"),
         "category": base.get("Category Name"),
         "path": base.get("Path"),
         "process": base.get("Process Name"),
@@ -216,7 +231,7 @@ def import_events(store: sqlite3.Connection, events: list[dict]) -> int:
             evidence["status"] = _status(evidence["events"])
             if row:
                 stored = json.loads(row[1])
-                for field in ("threat", "severity", "category", "path", "process", "user"):
+                for field in ("threat", "severity", "severity_id", "category", "path", "process", "user"):
                     evidence[field] = evidence[field] or stored.get(field)
 
             payload = json.dumps(evidence, ensure_ascii=False)
