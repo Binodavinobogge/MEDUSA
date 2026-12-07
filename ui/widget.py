@@ -1,4 +1,8 @@
 """MEDUSA native PySide6 interface, connected to the original collector."""
+from contextlib import closing
+from datetime import datetime
+import json
+import sqlite3
 import sys
 import platform
 import socket
@@ -242,6 +246,82 @@ class ServiceSection(Section):
                 self.table.selectRow(i);self.table.scrollToItem(self.table.item(i,0));break
 
 
+class CasesSection(Section):
+    def __init__(self):
+        super().__init__('Storico delle rilevazioni', True)
+        self.database = Path.home() / '.medusa' / 'detect.sqlite3'
+        box = layout(self.body, margins=(16, 8, 16, 16), spacing=12)
+        controls = QWidget()
+        bar = layout(controls, True)
+        self.status = label('', 'muted')
+        self.status.setWordWrap(True)
+        bar.addWidget(self.status, 1)
+        refresh = QPushButton('Aggiorna')
+        refresh.clicked.connect(self.refresh)
+        bar.addWidget(refresh)
+        box.addWidget(controls)
+
+        self.table = QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels([
+            'ORA LOCALE', 'EVENTO', 'INDIRIZZO LOCALE', 'PROCESSO', 'PID', 'BIND',
+        ])
+        self.table.verticalHeader().hide()
+        self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.setMinimumHeight(250)
+        box.addWidget(self.table)
+
+    def refresh(self):
+        self.table.setRowCount(0)
+        if not self.database.is_file():
+            self.status.setText('Archivio Detect non ancora disponibile.')
+            return
+
+        try:
+            uri = self.database.as_uri() + '?mode=ro'
+            with closing(sqlite3.connect(uri, uri=True, timeout=0.1)) as db:
+                records = db.execute(
+                    'SELECT observed_at, kind, evidence FROM cases ORDER BY id DESC LIMIT 100'
+                ).fetchall()
+        except sqlite3.Error:
+            self.status.setText('Archivio Detect non leggibile. Riprova con Aggiorna.')
+            return
+
+        for observed_at, kind, raw_evidence in records:
+            try:
+                evidence = json.loads(raw_evidence)
+                if not isinstance(evidence, dict):
+                    continue
+                timestamp = datetime.fromisoformat(observed_at).astimezone()
+            except (TypeError, ValueError, OverflowError, OSError):
+                continue
+
+            row = self.table.rowCount()
+            self.table.insertRow(row)
+            values = (
+                timestamp.strftime('%d/%m/%Y %H:%M:%S'),
+                'Nuova porta in ascolto' if kind == 'new_listener' else kind,
+                evidence.get('local'),
+                evidence.get('process'),
+                evidence.get('pid'),
+                evidence.get('scope'),
+            )
+            for column, value in enumerate(values):
+                text = '—' if value is None else str(value)
+                item = QTableWidgetItem(text)
+                item.setToolTip(text)
+                self.table.setItem(row, column, item)
+
+        if records:
+            self.status.setText(f'{self.table.rowCount()} casi mostrati · ultimi 100 rilevamenti')
+        else:
+            self.status.setText('Nessuna rilevazione salvata.')
+
+
 class PortsSection(Section):
     terminate_requested=Signal(dict)
     close_requested=Signal(str,dict)
@@ -380,7 +460,9 @@ class MedusaWidget(QWidget):
         side.addWidget(label(platform.system()+' '+platform.release(),'muted'))
         nav=QWidget();navbox=layout(nav,spacing=6)
         self.services_tab=QPushButton('Panoramica');self.ports_tab=QPushButton('Tutte le porte')
-        for button in (self.services_tab,self.ports_tab):
+        self.cases_tab = QPushButton('Casi rilevanti')
+        self.cases_tab.clicked.connect(self.show_cases_view)
+        for button in (self.services_tab,self.ports_tab,self.cases_tab):
             button.setCheckable(True);button.setAutoExclusive(True);button.setObjectName('navButton');button.setMinimumHeight(39);navbox.addWidget(button)
         self.services_tab.setChecked(True);side.addWidget(nav)
         self.services_tab.clicked.connect(lambda:self.show_port_view(False));self.ports_tab.clicked.connect(lambda:self.show_port_view(True))
@@ -419,6 +501,9 @@ class MedusaWidget(QWidget):
         self.radar.endpoint_selected.connect(self.select_endpoint);self.filter.currentTextChanged.connect(self.refresh_radar)
         self.inventory=PortsSection();self.inventory.terminate_requested.connect(self.confirm_terminate)
         self.inventory.close_requested.connect(self.confirm_disconnect);body.addWidget(self.inventory);self.inventory.hide()
+        self.cases = CasesSection()
+        body.addWidget(self.cases)
+        self.cases.hide()
         self.services_group=QFrame();self.services_group.setObjectName('servicesGroup');sg=layout(self.services_group,margins=(14,6,14,6),spacing=0)
         body.addWidget(self.services_group)
         self.port_rows={}
@@ -502,12 +587,24 @@ class MedusaWidget(QWidget):
         if hasattr(self,'inventory'):
             self.inventory.table.setFixedHeight(max(120,min(460,self.height()-340)))
     def show_port_view(self,all_ports):
+        self.cases.hide()
         self.inventory.setVisible(all_ports)
         self.radar_section.setVisible(not all_ports)
         self.services_group.setVisible(not all_ports)
         self.traffic.setVisible(not all_ports)
         self.page_title.setText('Tutte le porte' if all_ports else 'Attività di rete')
         self.page_caption.setText('Porte locali, programmi e indirizzi associati.' if all_ports else 'Connessioni e processi del tuo PC, in tempo reale.')
+    def show_cases_view(self):
+        self.inventory.hide()
+        self.radar_section.hide()
+        self.services_group.hide()
+        self.traffic.hide()
+        self.page_title.setText('Casi rilevanti')
+        self.page_caption.setText('Eventi registrati da MEDUSA Detect.')
+        self.cases.refresh()
+        self.cases.show()
+        self.scroll.verticalScrollBar().setValue(0)
+
     def set_compact(self,compact):
         if not hasattr(self,'widget_panel'):return
         self.window_motion.stop()
