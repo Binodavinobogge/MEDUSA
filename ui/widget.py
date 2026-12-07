@@ -1,7 +1,5 @@
 """MEDUSA native PySide6 interface, connected to the original collector."""
 from contextlib import closing
-from datetime import datetime
-import json
 import sqlite3
 import sys
 import platform
@@ -16,6 +14,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QScrollArea, QTableWidget, QTableWidgetItem,
     QHeaderView, QAbstractItemView, QSizeGrip, QComboBox, QSizePolicy, QMessageBox, QLineEdit, QMenu,
 )
+from core import case_view
 from core.network_monitor import MONITORED_PORTS
 from core.network_worker import NetworkWorker
 from core.public_ip import PublicIPLookup
@@ -261,10 +260,8 @@ class CasesSection(Section):
         bar.addWidget(refresh)
         box.addWidget(controls)
 
-        self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels([
-            'ORA LOCALE', 'EVENTO', 'INDIRIZZO LOCALE', 'PROCESSO', 'PID', 'BIND',
-        ])
+        self.table = QTableWidget(0, len(case_view.COLUMNS))
+        self.table.setHorizontalHeaderLabels(list(case_view.COLUMNS))
         self.table.verticalHeader().hide()
         self.table.setShowGrid(False)
         self.table.setAlternatingRowColors(True)
@@ -292,26 +289,13 @@ class CasesSection(Section):
             return
 
         for observed_at, kind, raw_evidence in records:
-            try:
-                evidence = json.loads(raw_evidence)
-                if not isinstance(evidence, dict):
-                    continue
-                timestamp = datetime.fromisoformat(observed_at).astimezone()
-            except (TypeError, ValueError, OverflowError, OSError):
+            case = case_view.describe(observed_at, kind, raw_evidence)
+            if case is None:
                 continue
 
             row = self.table.rowCount()
             self.table.insertRow(row)
-            values = (
-                timestamp.strftime('%d/%m/%Y %H:%M:%S'),
-                'Nuova porta in ascolto' if kind == 'new_listener' else kind,
-                evidence.get('local'),
-                evidence.get('process'),
-                evidence.get('pid'),
-                evidence.get('scope'),
-            )
-            for column, value in enumerate(values):
-                text = '—' if value is None else str(value)
+            for column, text in enumerate(case_view.row(case)):
                 item = QTableWidgetItem(text)
                 item.setToolTip(text)
                 self.table.setItem(row, column, item)
