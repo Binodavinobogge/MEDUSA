@@ -10,7 +10,10 @@ import time
 
 import psutil
 
+from core import defender_events
 from core.network_monitor import get_network_snapshot
+
+DEFENDER_INTERVAL = 30.0
 
 
 def monitor(database: Path, interval: float) -> None:
@@ -26,10 +29,21 @@ def monitor(database: Path, interval: float) -> None:
             )
             """
         )
+        defender_events.ensure_schema(store)
         previous = None
+        next_defender = 0.0
         print(f"MEDUSA Detect · {database}", flush=True)
 
         while True:
+            if time.monotonic() >= next_defender:
+                next_defender = time.monotonic() + DEFENDER_INTERVAL
+                try:
+                    changed = defender_events.poll(store)
+                    if changed:
+                        print(f"Defender: {changed} casi aggiornati.", flush=True)
+                except (sqlite3.Error, ValueError, KeyError) as error:
+                    print(f"Defender temporaneamente non importabile: {error}", flush=True)
+
             try:
                 inventory = get_network_snapshot()["socket_inventory"]
             except (psutil.Error, OSError) as error:
