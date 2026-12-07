@@ -245,6 +245,9 @@ class ServiceSection(Section):
                 self.table.selectRow(i);self.table.scrollToItem(self.table.item(i,0));break
 
 
+TABLE_COLUMNS = 5  # the sixth field, PROVA, is shown under the table
+
+
 class CasesSection(Section):
     def __init__(self):
         super().__init__('Storico delle rilevazioni', True)
@@ -260,17 +263,35 @@ class CasesSection(Section):
         bar.addWidget(refresh)
         box.addWidget(controls)
 
-        self.table = QTableWidget(0, len(case_view.COLUMNS))
-        self.table.setHorizontalHeaderLabels(list(case_view.COLUMNS))
+        self.table = QTableWidget(0, TABLE_COLUMNS)
+        self.table.setHorizontalHeaderLabels(list(case_view.COLUMNS[:TABLE_COLUMNS]))
         self.table.verticalHeader().hide()
         self.table.setShowGrid(False)
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-        self.table.horizontalHeader().setStretchLastSection(True)
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.Interactive)
+        header.setStretchLastSection(True)
+        for column, width in enumerate((140, 150, 210, 300)):
+            self.table.setColumnWidth(column, width)
         self.table.setMinimumHeight(250)
+        self.table.itemSelectionChanged.connect(self.show_detail)
         box.addWidget(self.table)
+
+        self.detail = label('', 'muted')
+        self.detail.setWordWrap(True)
+        self.detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        box.addWidget(self.detail)
+        self.show_detail()
+
+    def show_detail(self):
+        rows = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []
+        if not rows:
+            self.detail.setText('Seleziona un caso per vedere esito e prova.')
+            return
+        case = self.table.item(rows[0].row(), 0).data(Qt.UserRole)
+        self.detail.setText(f"Esito: {case['outcome']}\nProva: {case['proof']}")
 
     def refresh(self):
         self.table.setRowCount(0)
@@ -295,9 +316,11 @@ class CasesSection(Section):
 
             row = self.table.rowCount()
             self.table.insertRow(row)
-            for column, text in enumerate(case_view.row(case)):
+            for column, text in enumerate(case_view.row(case)[:TABLE_COLUMNS]):
                 item = QTableWidgetItem(text)
                 item.setToolTip(text)
+                if column == 0:
+                    item.setData(Qt.UserRole, case)
                 self.table.setItem(row, column, item)
 
         if records:
