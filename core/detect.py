@@ -40,7 +40,7 @@ def monitor(database: Path, interval: float) -> None:
                 try:
                     changed = defender_events.poll(store)
                     if changed:
-                        print(f"Defender: {changed} casi aggiornati.", flush=True)
+                        print(f"Defender: {changed} eventi aggiornati.", flush=True)
                 except (sqlite3.Error, ValueError, KeyError) as error:
                     print(f"Defender temporaneamente non importabile: {error}", flush=True)
 

@@ -288,7 +288,7 @@ class CasesSection(Section):
     def show_detail(self):
         rows = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []
         if not rows:
-            self.detail.setText('Seleziona un caso per vedere esito e prova.')
+            self.detail.setText('Seleziona un evento per vedere esito e prova.')
             return
         case = self.table.item(rows[0].row(), 0).data(Qt.UserRole)
         self.detail.setText(f"Esito: {case['outcome']}\nProva: {case['proof']}")
@@ -325,7 +325,7 @@ class CasesSection(Section):
                 self.table.setItem(row, column, item)
 
         if records:
-            self.status.setText(f'{self.table.rowCount()} casi · i più importanti in alto')
+            self.status.setText(f'{self.table.rowCount()} eventi · i più importanti in alto')
         else:
             self.status.setText('Nessuna rilevazione salvata.')
 
@@ -468,7 +468,7 @@ class MedusaWidget(QWidget):
         side.addWidget(label(platform.system()+' '+platform.release(),'muted'))
         nav=QWidget();navbox=layout(nav,spacing=6)
         self.services_tab=QPushButton('Panoramica');self.ports_tab=QPushButton('Tutte le porte')
-        self.cases_tab = QPushButton('Casi rilevanti')
+        self.cases_tab = QPushButton('Eventi')
         self.cases_tab.clicked.connect(self.show_cases_view)
         for button in (self.services_tab,self.ports_tab,self.cases_tab):
             button.setCheckable(True);button.setAutoExclusive(True);button.setObjectName('navButton');button.setMinimumHeight(39);navbox.addWidget(button)
@@ -607,7 +607,7 @@ class MedusaWidget(QWidget):
         self.radar_section.hide()
         self.services_group.hide()
         self.traffic.hide()
-        self.page_title.setText('Casi rilevanti')
+        self.page_title.setText('Eventi')
         self.page_caption.setText('Eventi registrati da MEDUSA Detect.')
         self.cases.refresh()
         self.cases.show()
