@@ -11,10 +11,11 @@ import time
 
 import psutil
 
-from core import defender_events
+from core import defender_events, file_monitor
 from core.network_monitor import get_network_snapshot
 
 DEFENDER_INTERVAL = 30.0
+FILE_INTERVAL = 5.0
 
 
 def acquire_single_instance(database: Path):
@@ -90,6 +91,8 @@ def monitor(database: Path, interval: float) -> None:
         defender_events.ensure_schema(store)
         previous = None
         next_defender = 0.0
+        next_files = 0.0
+        watcher = file_monitor.FileWatcher(file_monitor.default_folders())
         print(f"MEDUSA Detect · {database}", flush=True)
 
         while True:
@@ -101,6 +104,15 @@ def monitor(database: Path, interval: float) -> None:
                         print(f"Defender: {changed} eventi aggiornati.", flush=True)
                 except (sqlite3.Error, ValueError, KeyError) as error:
                     print(f"Defender temporaneamente non importabile: {error}", flush=True)
+
+            if time.monotonic() >= next_files:
+                next_files = time.monotonic() + FILE_INTERVAL
+                try:
+                    stored = file_monitor.poll(store, watcher)
+                    if stored:
+                        print(f"File: {stored} nuovi eventi.", flush=True)
+                except (sqlite3.Error, OSError, ValueError) as error:
+                    print(f"Controllo file temporaneamente non riuscito: {error}", flush=True)
 
             try:
                 inventory = get_network_snapshot()["socket_inventory"]
