@@ -5,8 +5,10 @@ columns: when it happened, who observed it, what happened, the details, what
 state it is in, and which recorded event proves it.
 """
 
+from contextlib import closing
 from datetime import datetime
 import json
+import sqlite3
 
 COLUMNS = ("ORA LOCALE", "FONTE", "EVENTO", "DETTAGLIO", "ESITO", "PROVA")
 
@@ -214,3 +216,19 @@ def row(case: dict) -> tuple[str, ...]:
     return tuple(
         case[key] or "—" for key in ("time", "source", "event", "detail", "outcome", "proof")
     )
+
+
+def load_recent(database, limit: int = 5) -> list[dict] | None:
+    """The newest cases, newest first, for the dashboard. None when there is no archive.
+
+    Read-only: the archive belongs to the collector. Raises sqlite3.Error if it cannot be read.
+    """
+    if not database.is_file():
+        return None
+    uri = database.as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True, timeout=0.1)) as db:
+        records = db.execute(
+            "SELECT observed_at, kind, evidence FROM cases ORDER BY id DESC LIMIT ?", (limit * 4,)
+        ).fetchall()
+    cases = [case for case in (describe(*record) for record in records) if case is not None]
+    return sorted(cases, key=lambda item: item["moment"], reverse=True)[:limit]

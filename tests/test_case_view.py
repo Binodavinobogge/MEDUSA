@@ -149,6 +149,30 @@ class ArrangeTests(unittest.TestCase):
         case_view.arrange([a, b])
         self.assertEqual(a["addresses"], ["[::]:16992"])
 
+class LoadRecentTests(unittest.TestCase):
+    def test_newest_first_limited_and_missing_archive(self):
+        import sqlite3
+        import tempfile
+        from contextlib import closing
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "detect.sqlite3"
+            self.assertIsNone(case_view.load_recent(path))
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("CREATE TABLE cases (id INTEGER PRIMARY KEY, observed_at TEXT, kind TEXT, evidence TEXT)")
+                for day in range(1, 8):
+                    db.execute(
+                        "INSERT INTO cases (observed_at, kind, evidence) VALUES (?, 'new_listener', ?)",
+                        (f"2026-12-0{day}T10:00:00+00:00", LISTENER),
+                    )
+                db.execute("INSERT INTO cases (observed_at, kind, evidence) VALUES ('x', 'new_listener', 'not json')")
+                db.commit()
+            recent = case_view.load_recent(path, limit=5)
+            self.assertEqual(len(recent), 5)
+            moments = [c["moment"] for c in recent]
+            self.assertEqual(moments, sorted(moments, reverse=True))
+
 
 if __name__ == "__main__":
     unittest.main()

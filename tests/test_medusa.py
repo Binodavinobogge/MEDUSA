@@ -56,7 +56,7 @@ class Tests(unittest.TestCase):
         w.apply_network_snapshot(empty);self.assertEqual(len(w.radar.nodes),0)
         self.assertEqual(https.table.rowCount(),0)
     def test_animation_reversal_minimize_and_hidden_timers(self):
-        w=self.window;w.apply_network_snapshot(fixture());QTest.qWait(100)
+        w=self.window;w.services_tab.click();w.apply_network_snapshot(fixture());QTest.qWait(100)
         section=w.radar_section;initial=section.body.height()
         section.set_open(False);QTest.qWait(100)
         self.assertGreater(section.body.height(),0)
