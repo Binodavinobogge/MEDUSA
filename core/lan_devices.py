@@ -422,10 +422,54 @@ def record_scan(store: sqlite3.Connection, observed: list[dict], now: Optional[s
     return new
 
 
+def network_problem(network: Optional[Network]) -> Optional[str]:
+    """Why no scan can run on this network, in plain words; None when it can."""
+    if network is None:
+        return ("Nessuna rete con router (gateway) trovata: il PC e' offline, oppure il router non e' "
+                "nella stessa rete di nessuna scheda di rete (VPN o scheda virtuale come VirtualBox?).")
+    subnet = ipaddress.IPv4Network(f"{network.local_ip}/{network.prefix}", strict=False)
+    if not subnet.is_private:
+        return f"La rete {subnet} non e' privata: MEDUSA non la scansiona."
+    if subnet.num_addresses - 2 > MAX_HOSTS:
+        return (f"La rete {subnet} ha {subnet.num_addresses - 2} indirizzi: sopra il limite di {MAX_HOSTS}, "
+                "MEDUSA non la scansiona.")
+    return None
+
+
+def diagnose() -> list[str]:
+    """Every step of a scan, one line each, to see where it stops (nothing is stored)."""
+    import psutil
+
+    lines = [f"Sistema: {sys.platform}"]
+    if sys.platform == "win32":
+        gateway = parse_route_windows(_run(["route", "print", "-4"]))
+        lines.append(f"Gateway predefinito (route print): {gateway or 'NON TROVATO'}")
+    for name, addresses in psutil.net_if_addrs().items():
+        for a in addresses:
+            if a.family == socket.AF_INET:
+                lines.append(f"Scheda '{name}': {a.address} maschera {a.netmask}")
+    network = find_network()
+    if network is None:
+        lines.append("Rete scelta: NESSUNA")
+    else:
+        lines.append(f"Rete scelta: {network.local_ip}/{network.prefix} (scheda '{network.interface}'), router {network.gateway}")
+    problem = network_problem(network)
+    if problem:
+        lines.append("PROBLEMA: " + problem)
+        return lines
+    lines.append(f"Indirizzi da sondare: {len(probe_hosts(network))}")
+    devices = scan(network)
+    lines.append(f"Dispositivi trovati: {len(devices)}")
+    if len(devices) <= 1 and sys.platform == "win32":
+        lines.append("Uscita grezza di 'arp -a':")
+        lines.extend("  " + row for row in _run(["arp", "-a"]).splitlines()[:40])
+    return lines
+
+
 def poll(store: sqlite3.Connection, network: Optional[Network] = None) -> int:
     """One scan, stored. Returns the number of new devices (events created)."""
     network = network or find_network()
-    if network is None or not probe_hosts(network):
+    if network_problem(network):
         return 0
     return len(record_scan(store, scan(network)))
 
@@ -434,6 +478,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Elenca i dispositivi della rete locale.")
     parser.add_argument("--update-oui", action="store_true",
                         help="Scarica l'elenco pubblico dei produttori (IEEE) in ~/.medusa/oui.txt")
+    parser.add_argument("--diagnose", action="store_true",
+                        help="Mostra ogni passo della scansione e dove si ferma (non salva nulla)")
     parser.add_argument("--import-oui", type=Path, metavar="FILE",
                         help="Importa un oui.txt scaricato a mano con il browser")
     args = parser.parse_args()
@@ -458,9 +504,13 @@ def main() -> None:
         except (OSError, ValueError) as error:  # URLError is an OSError
             print(f"Download non riuscito: {error}")
         return
+    if args.diagnose:
+        print("\n".join(diagnose()))
+        return
     network = find_network()
-    if network is None or not probe_hosts(network):
-        print("Nessuna rete locale privata trovata: niente da fare.")
+    problem = network_problem(network)
+    if problem:
+        print(problem)
         return
     print(f"Rete {network.local_ip}/{network.prefix} · router {network.gateway}")
     for d in scan(network):
