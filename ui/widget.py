@@ -747,7 +747,7 @@ class MedusaWidget(QWidget):
     def paintEvent(self,event):
         painter=QPainter(self);painter.setRenderHint(QPainter.Antialiasing)
         gradient=QLinearGradient(0,0,0,self.height())
-        for at,color in [(0,'#155c60'),(.16,'#174c53'),(.36,'#203b44'),(.56,'#252d38'),(.76,'#202530'),(1,'#171c25')]:gradient.setColorAt(at,QColor(color))
+        for at,color in [(0,'#10264d'),(.3,'#0c1c3b'),(.65,'#091429'),(1,'#060d1c')]:gradient.setColorAt(at,QColor(color))
         path=QPainterPath();path.addRoundedRect(QRectF(self.rect()).adjusted(.5,.5,-.5,-.5),10,10)
         painter.fillPath(path,gradient);painter.setPen(QPen(QColor(218,230,227,36),1));painter.drawPath(path)
     def fit_map(self):
@@ -852,7 +852,7 @@ class MedusaWidget(QWidget):
         self.inventory.update_rows(data.get("socket_inventory",[]))
         self.network_map.set_activity(data)
         self.title.status.setText('●  ACTIVE');self.title.status.setProperty('error',False)
-        self.title.status.setStyleSheet('color: #75f5ce')
+        self.title.status.setStyleSheet('color: #6fd6ff')
         for name,s in self.port_rows.items():s.update_info(data.get('ports',{}).get(name,{}))
         self.metrics['connections'].setText(str(data.get('connections',0)))
         self.metrics['recent'].setText(str(data.get('recent_connection_count',0)))
