@@ -9,7 +9,7 @@ from PySide6.QtCore import Qt, QPointF, QRectF, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QConicalGradient
 from PySide6.QtWidgets import QWidget, QToolTip
 
-CYAN = QColor('#65e7c5')
+CYAN = QColor('#5cc8ff')
 PURPLE = QColor('#a178ec')
 MUTED = QColor('#b5cac5')
 LINE = QColor('#4b5d60')
