@@ -46,6 +46,43 @@ def acquire_single_instance(database: Path):
     return handle
 
 
+def is_running(database: Path) -> bool:
+    """True if a collector holds the lock of this database (it is running right now).
+
+    The lock is taken and released at once, so asking never disturbs a running collector.
+    """
+    if not database.with_name(database.name + ".lock").exists():
+        return False  # no collector ever ran here; do not create files just to ask
+    lock = acquire_single_instance(database)
+    if lock is None:
+        return True
+    lock.close()
+    return False
+
+
+def start_background(database: Path) -> subprocess.Popen:
+    """Start the collector as its own process, so it keeps running when the window is closed.
+
+    It is a normal user process (no administrator rights, no hidden persistence);
+    it stops when the user logs out, or with Task Manager. For starting at every
+    logon use the scheduled task in windows/README.md.
+    """
+    root = Path(__file__).resolve().parents[1]
+    python = Path(sys.executable)
+    options: dict = {}
+    if sys.platform == "win32":
+        quiet = python.with_name("pythonw.exe")
+        if quiet.is_file():
+            python = quiet
+        options["creationflags"] = 0x00000008 | 0x00000200 | 0x08000000  # detached, own group, no console
+    else:
+        options["start_new_session"] = True
+    return subprocess.Popen(
+        [str(python), "-m", "core.detect", "--db", str(database)],
+        cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **options,
+    )
+
+
 _UNSEEN = object()
 
 
