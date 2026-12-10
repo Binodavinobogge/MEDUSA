@@ -128,6 +128,23 @@ def _file(evidence: dict) -> dict:
     }
 
 
+def _device(evidence: dict) -> dict:
+    name = evidence.get("hostname") or evidence.get("ip") or "senza nome"
+    vendor = evidence.get("vendor")
+    if evidence.get("randomized"):
+        origin = "indirizzo MAC casuale (tipico di un telefono con Wi-Fi privato): produttore non leggibile"
+    else:
+        origin = vendor
+    return {
+        "source": "MEDUSA Detect (rete)",
+        "event": f"Nuovo dispositivo in rete: {name}",
+        "detail": _join(evidence.get("ip"), evidence.get("kind") and f"{evidence['kind']} (stima)", vendor),
+        "priority": 2,
+        "outcome": _join("Da verificare: e' un dispositivo tuo?", origin),
+        "proof": f"MAC {evidence.get('mac') or 'non disponibile'}",
+    }
+
+
 def _unknown(kind: str, evidence: dict) -> dict:
     return {
         "priority": 5,
@@ -155,6 +172,8 @@ def describe(observed_at: str, kind: str, raw_evidence: str) -> dict | None:
         fields = _defender(evidence)
     elif kind == "new_file":
         fields = _file(evidence)
+    elif kind == "new_device":
+        fields = _device(evidence)
     else:
         fields = _unknown(kind, evidence)
     return {
