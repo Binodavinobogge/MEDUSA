@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QScrollArea, QTableWidget, QTableWidgetItem,
     QHeaderView, QAbstractItemView, QSizeGrip, QComboBox, QSizePolicy, QMessageBox, QLineEdit, QMenu,
 )
-from core import case_view, network_map as map_data
+from core import case_view, detect, network_map as map_data
 from core.network_monitor import MONITORED_PORTS
 from core.network_worker import NetworkWorker
 from core.public_ip import PublicIPLookup
@@ -272,12 +272,20 @@ class MapSection(QWidget):
         super().__init__()
         self.database = map_data.DATABASE
         self.cases_database = Path.home() / '.medusa' / 'detect.sqlite3'
+        # Injectable so tests never start a real collector.
+        self.collector_running = detect.is_running
+        self.collector_start = detect.start_background
         box = layout(self, spacing=14)
         controls = QWidget()
         bar = layout(controls, True)
         self.status = label('', 'muted')
         self.status.setWordWrap(True)
         bar.addWidget(self.status, 1)
+        self.start_button = QPushButton('Avvia Detect')
+        self.start_button.setToolTip('Avvia il collector in background: cerca i dispositivi della rete e registra gli eventi.')
+        self.start_button.clicked.connect(self.start_detect)
+        self.start_button.hide()
+        bar.addWidget(self.start_button)
         refresh = QPushButton('Aggiorna')
         refresh.clicked.connect(self.refresh)
         bar.addWidget(refresh)
@@ -346,16 +354,38 @@ class MapSection(QWidget):
         else:
             self.events_panel.text.setText('\n'.join(f"{c['time'][:5]} {c['time'][11:16]}  {c['event']}" for c in cases))
 
+    def start_detect(self):
+        self.start_button.setEnabled(False)
+        try:
+            self.collector_start(self.database)
+        except OSError as error:
+            self.status.setText(f'Non riesco ad avviare Detect: {error}. Avvialo a mano con: python -m core.detect')
+            self.start_button.setEnabled(True)
+            return
+        self.status.setText('Detect in avvio… la prima scansione della rete arriva entro circa un minuto.')
+        QTimer.singleShot(2500, self.refresh)
+
     def refresh(self):
         self.refresh_events()
+        running = self.collector_running(self.database)
+        self.start_button.setVisible(not running)
+        self.start_button.setEnabled(True)
         try:
             data = map_data.load(self.database)
         except sqlite3.Error:
             self.status.setText('Archivio Detect non leggibile. Riprova con Aggiorna.')
             return
         self.map.set_data(data)
-        if data is None:
-            self.status.setText('Archivio Detect non ancora disponibile.')
+        if not running and not (data and data['devices']):
+            self.map.message = ('Detect non è in esecuzione, quindi la mappa è vuota.\n'
+                                'Premi «Avvia Detect» in alto: cerca i dispositivi della rete e li disegna qui.')
+            self.map.update()
+            self.status.setText('Detect non in esecuzione.')
+            return
+        if data is None or not data['devices']:
+            self.map.message = 'Detect è attivo e sta cercando i dispositivi. La prima scansione arriva entro circa un minuto.'
+            self.map.update()
+            self.status.setText('Detect in esecuzione · in attesa della prima scansione.')
             return
         devices = data['devices']
         online = sum(1 for d in devices if d.get('online'))
@@ -363,6 +393,8 @@ class MapSection(QWidget):
         text = f'{len(devices)} dispositivi noti · {online} in linea'
         if flagged:
             text += f' · {flagged} da controllare (vedi Eventi)'
+        if not running:
+            text += ' · Detect non in esecuzione: i dati possono essere vecchi'
         self.status.setText(text + ' · il tipo di dispositivo è una stima')
         self.show_detail(self.map.selected_device() or {})
 
