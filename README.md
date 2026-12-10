@@ -36,6 +36,7 @@ A deep teal-to-slate theme, an interactive radar, and an animated jellyfish give
 | 🕒 | Recent activity | See newly observed connections on the monitored services over the last 60 seconds. |
 | 🌐 | Public and local IP | Check your local address and the public IP observed by an external service. |
 | 🎯 | Interactive radar | Select an endpoint to inspect its associated connection. |
+| 🗺️ | Network map | The router in the centre and the devices of your local network around it, grouped by type, with new devices flagged. |
 | 🛑 | Connection controls | Close supported connections or terminate selected processes after confirmation. |
 | 🪼 | Desktop widget | Keep only active monitored services visible in a compact panel. |
 
@@ -74,6 +75,14 @@ Click a radar point to open its connection details. Hover over the central jelly
 With the radar focused, press **Enter** or **Space** to open the mascot menu. Use the left/right arrow keys to select endpoints.
 
 The radar arranges observed endpoints visually. It is not a geographical map and does not perform active network scans.
+
+## Network map
+
+The **Mappa** tab draws the devices found by the Detect collector: the router in the middle, then PCs, phones, TVs and other devices on rings around it. Drag the map (or use the left/right arrow keys) to turn it, hover or click a device for its details. A device that opened a *new device* event carries an amber **!** badge.
+
+![Network map](preview/mappa-rete.png)
+
+The map only shows who is on the network, not what each device does. The device type is an estimate based on the host name and manufacturer, and the map says so. It reads the Detect archive read-only; the collector must be running to fill it.
 
 ## Get started
 

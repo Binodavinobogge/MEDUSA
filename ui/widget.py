@@ -14,11 +14,12 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QScrollArea, QTableWidget, QTableWidgetItem,
     QHeaderView, QAbstractItemView, QSizeGrip, QComboBox, QSizePolicy, QMessageBox, QLineEdit, QMenu,
 )
-from core import case_view
+from core import case_view, network_map as map_data
 from core.network_monitor import MONITORED_PORTS
 from core.network_worker import NetworkWorker
 from core.public_ip import PublicIPLookup
 from core.connection_control import target_from_row, close_connection, process_target_from_row, terminate_process, is_admin, ADMIN_REQUIRED
+from ui.network_map import NetworkMap
 from ui.graphics import Radar, Jellyfish, TrafficChart, StatusLamp, speed, ASSET
 
 
@@ -249,6 +250,70 @@ class ServiceSection(Section):
 TABLE_COLUMNS = 5  # the sixth field, PROVA, is shown under the table
 
 
+class MapSection(Section):
+    """The network map and a short description of the device that was clicked."""
+    REFRESH_MS = 10000
+
+    def __init__(self):
+        super().__init__('Dispositivi nella rete', True)
+        self.database = map_data.DATABASE
+        box = layout(self.body, margins=(16, 8, 16, 16), spacing=10)
+        controls = QWidget()
+        bar = layout(controls, True)
+        self.status = label('', 'muted')
+        self.status.setWordWrap(True)
+        bar.addWidget(self.status, 1)
+        refresh = QPushButton('Aggiorna')
+        refresh.clicked.connect(self.refresh)
+        bar.addWidget(refresh)
+        box.addWidget(controls)
+        self.map = NetworkMap()
+        self.map.device_selected.connect(self.show_detail)
+        box.addWidget(self.map)
+        self.detail = label('', 'muted')
+        self.detail.setWordWrap(True)
+        self.detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        box.addWidget(self.detail)
+        self.show_detail({})
+        # The archive is written by the collector; re-read it now and then, only while visible.
+        self.timer = QTimer(self)
+        self.timer.setInterval(self.REFRESH_MS)
+        self.timer.timeout.connect(self.refresh)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.timer.start()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self.timer.stop()
+
+    def show_detail(self, device):
+        if not device:
+            self.detail.setText('Clicca un dispositivo per vedere i dettagli. Trascina la mappa per ruotarla.')
+            return
+        self.detail.setText(NetworkMap.describe(device))
+
+    def refresh(self):
+        try:
+            data = map_data.load(self.database)
+        except sqlite3.Error:
+            self.status.setText('Archivio Detect non leggibile. Riprova con Aggiorna.')
+            return
+        self.map.set_data(data)
+        if data is None:
+            self.status.setText('Archivio Detect non ancora disponibile.')
+            return
+        devices = data['devices']
+        online = sum(1 for d in devices if d.get('online'))
+        flagged = len(data['flagged'])
+        text = f'{len(devices)} dispositivi noti · {online} in linea'
+        if flagged:
+            text += f' · {flagged} da controllare (vedi Eventi)'
+        self.status.setText(text + ' · il tipo di dispositivo è una stima')
+        self.show_detail(self.map.selected_device() or {})
+
+
 class CasesSection(Section):
     def __init__(self):
         super().__init__('Storico delle rilevazioni', True)
@@ -475,7 +540,9 @@ class MedusaWidget(QWidget):
         self.services_tab=QPushButton('Panoramica');self.ports_tab=QPushButton('Tutte le porte')
         self.cases_tab = QPushButton('Eventi')
         self.cases_tab.clicked.connect(self.show_cases_view)
-        for button in (self.services_tab,self.ports_tab,self.cases_tab):
+        self.map_tab = QPushButton('Mappa')
+        self.map_tab.clicked.connect(self.show_map_view)
+        for button in (self.services_tab,self.ports_tab,self.map_tab,self.cases_tab):
             button.setCheckable(True);button.setAutoExclusive(True);button.setObjectName('navButton');button.setMinimumHeight(39);navbox.addWidget(button)
         self.services_tab.setChecked(True);side.addWidget(nav)
         self.services_tab.clicked.connect(lambda:self.show_port_view(False));self.ports_tab.clicked.connect(lambda:self.show_port_view(True))
@@ -517,6 +584,9 @@ class MedusaWidget(QWidget):
         self.cases = CasesSection()
         body.addWidget(self.cases)
         self.cases.hide()
+        self.network_map = MapSection()
+        body.addWidget(self.network_map)
+        self.network_map.hide()
         self.services_group=QFrame();self.services_group.setObjectName('servicesGroup');sg=layout(self.services_group,margins=(14,6,14,6),spacing=0)
         body.addWidget(self.services_group)
         self.port_rows={}
@@ -601,13 +671,26 @@ class MedusaWidget(QWidget):
             self.inventory.table.setFixedHeight(max(120,min(460,self.height()-340)))
     def show_port_view(self,all_ports):
         self.cases.hide()
+        self.network_map.hide()
         self.inventory.setVisible(all_ports)
         self.radar_section.setVisible(not all_ports)
         self.services_group.setVisible(not all_ports)
         self.traffic.setVisible(not all_ports)
         self.page_title.setText('Tutte le porte' if all_ports else 'Attività di rete')
         self.page_caption.setText('Porte locali, programmi e indirizzi associati.' if all_ports else 'Connessioni e processi del tuo PC, in tempo reale.')
+    def show_map_view(self):
+        self.inventory.hide()
+        self.radar_section.hide()
+        self.services_group.hide()
+        self.traffic.hide()
+        self.cases.hide()
+        self.page_title.setText('Mappa della rete')
+        self.page_caption.setText('Il router al centro e i dispositivi della rete locale intorno.')
+        self.network_map.refresh()
+        self.network_map.show()
+        self.scroll.verticalScrollBar().setValue(0)
     def show_cases_view(self):
+        self.network_map.hide()
         self.inventory.hide()
         self.radar_section.hide()
         self.services_group.hide()
