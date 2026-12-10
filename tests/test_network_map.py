@@ -1,0 +1,254 @@
+"""Network map: data, layout and drawing, all on made-up devices (nothing is scanned)."""
+import math
+import os
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+import sqlite3
+import sys
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from core import lan_devices, network_map
+
+
+def device(n, kind='Sconosciuto', **extra):
+    d = {'mac': f'aa:bb:cc:00:00:{n:02x}', 'ip': f'192.168.1.{n}', 'hostname': None, 'vendor': None,
+         'randomized': False, 'kind': kind, 'is_gateway': False, 'is_self': False, 'online': 1,
+         'last_seen': '2026-01-01T00:00:00', 'custom_name': None, 'custom_kind': None}
+    d.update(extra)
+    return d
+
+
+HOME = [device(1, 'Router', is_gateway=True, hostname='fritz.box'), device(2, 'PC', is_self=True),
+        device(3, 'Telefono', hostname='iPhone di Anna'), device(4, 'TV', vendor='Samsung'),
+        device(5, 'Telefono', online=0)]
+
+
+class DataTests(unittest.TestCase):
+    def test_names_and_kinds(self):
+        self.assertEqual(network_map.display_name(HOME[1]), 'Questo PC')
+        self.assertEqual(network_map.display_name(device(9, custom_name='Salotto', hostname='x')), 'Salotto')
+        self.assertEqual(network_map.display_name(device(9, vendor='Samsung')), 'Samsung')
+        self.assertEqual(network_map.display_name(device(9)), '192.168.1.9')
+        self.assertEqual(network_map.effective_kind(device(9, 'TV', custom_kind='Stampante')), 'Stampante')
+        self.assertEqual(network_map.effective_kind(HOME[0]), 'Router')
+        self.assertTrue(network_map.is_estimated(HOME[3]))
+        self.assertFalse(network_map.is_estimated(device(9, 'TV', custom_kind='TV')))
+        self.assertFalse(network_map.is_estimated(HOME[0]))
+
+    def test_load_reads_archive_and_flags_new_devices(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'detect.sqlite3'
+            self.assertIsNone(network_map.load(path))
+            with closing(sqlite3.connect(path)) as store:
+                observed = [{k: d[k] for k in ('mac', 'ip', 'hostname', 'vendor', 'randomized', 'kind', 'is_gateway', 'is_self')}
+                            for d in HOME[:3]]
+                lan_devices.record_scan(store, observed, now='t1')          # baseline: no events
+                newcomer = {**observed[2], 'mac': 'aa:bb:cc:00:00:99', 'ip': '192.168.1.99'}
+                lan_devices.record_scan(store, observed + [newcomer], now='t2')
+            data = network_map.load(path)
+            self.assertEqual(len(data['devices']), 4)
+            self.assertEqual(data['flagged'], {'aa:bb:cc:00:00:99'})
+
+    def test_load_with_no_devices_table_yet(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'detect.sqlite3'
+            sqlite3.connect(path).close()
+            self.assertEqual(network_map.load(path), {'devices': [], 'flagged': set()})
+
+    def test_arrange_puts_router_aside_and_groups_kinds(self):
+        arranged = network_map.arrange(HOME, {HOME[3]['mac']})
+        self.assertEqual(arranged['router']['mac'], HOME[0]['mac'])
+        kinds = [network_map.effective_kind(n['device']) for n in arranged['nodes']]
+        self.assertEqual(kinds, ['PC', 'Telefono', 'Telefono', 'TV'])  # one group after the other
+        self.assertEqual(len(arranged['nodes']), 4)
+        self.assertEqual([n['flagged'] for n in arranged['nodes']].count(True), 1)
+        self.assertEqual(len({round(n['radius'], 2) for n in arranged['nodes']}), 1)
+
+    def test_arrange_many_devices_uses_rings_and_keeps_online_ones(self):
+        many = [device(i % 250 + 2, online=0, mac=f'aa:00:00:00:{i // 256:02x}:{i % 256:02x}') for i in range(150)]
+        many.append(device(200, online=1, mac='ff:ff:ff:ff:ff:ff'))
+        arranged = network_map.arrange(many)
+        self.assertEqual(len(arranged['nodes']), network_map.MAX_NODES)
+        self.assertEqual(arranged['hidden'], 151 - network_map.MAX_NODES)
+        self.assertIn('ff:ff:ff:ff:ff:ff', [n['device']['mac'] for n in arranged['nodes']])
+        self.assertGreater(len({n['radius'] for n in arranged['nodes']}), 1)
+        self.assertTrue(all(0 < n['radius'] <= 1 for n in arranged['nodes']))
+
+    def test_arrange_without_devices_or_router(self):
+        self.assertEqual(network_map.arrange([]), {'router': None, 'nodes': [], 'hidden': 0})
+        self.assertIsNone(network_map.arrange(HOME[2:])['router'])
+
+    def test_project_depth_and_tilt(self):
+        x, y, depth = network_map.project(math.pi / 2, 1.0, 0.0, 0.5)
+        self.assertAlmostEqual(x, 0, places=6)
+        self.assertAlmostEqual(y, 0.5)
+        self.assertAlmostEqual(depth, 1.0)                       # straight "in front"
+        self.assertAlmostEqual(network_map.project(-math.pi / 2, 1.0, 0.0, 0.5)[2], -1.0)
+        self.assertAlmostEqual(network_map.project(0.0, 0.5, math.pi, 0.5)[0], -0.5)  # yaw turns the plane
+
+
+try:
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtCore import QPoint, QPointF, QSettings, Qt
+    from PySide6.QtTest import QTest
+    from ui.network_map import NetworkMap
+    from ui.widget import MedusaWidget
+except ImportError:  # no Qt here: only the data tests above run
+    NetworkMap = None
+
+
+@unittest.skipIf(NetworkMap is None, 'PySide6 non disponibile')
+class MapWidgetTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def make(self):
+        view = NetworkMap()
+        view.resize(760, 480)
+        view.set_data({'devices': HOME, 'flagged': {HOME[3]['mac']}})
+        view.show()
+        self.addCleanup(view.close)
+        return view
+
+    def test_empty_states_draw_a_message(self):
+        view = NetworkMap()
+        view.resize(500, 300)
+        view.set_data(None)
+        self.assertIn('non ancora disponibile', view.message)
+        view.set_data({'devices': [], 'flagged': set()})
+        self.assertIn('Nessun dispositivo', view.message)
+        self.assertFalse(view.grab().isNull())
+
+    def test_draws_and_finds_devices_by_position(self):
+        view = self.make()
+        items = view.placed()
+        self.assertEqual(len(items), 5)  # router + 4 others
+        for item in items:
+            found = view.device_at(QPointF(item['x'], item['y'] - 16))
+            self.assertIsNotNone(found)
+        self.assertIsNone(view.device_at(QPointF(2, 2)))
+        image = view.grab().toImage()
+        self.assertFalse(image.isNull())
+        self.assertTrue(any(image.pixelColor(x, y).alpha() for x in range(0, 760, 20) for y in range(0, 480, 20)))
+
+    def test_click_selects_and_emits_and_empty_click_clears(self):
+        view = self.make()
+        seen = []
+        view.device_selected.connect(seen.append)
+        tv = next(i for i in view.placed() if i['device']['mac'] == HOME[3]['mac'])
+        QTest.mouseClick(view, Qt.LeftButton, Qt.NoModifier, QPoint(int(tv['x']), int(tv['y'] - 16)))
+        self.assertEqual(seen[-1]['mac'], HOME[3]['mac'])
+        self.assertEqual(view.selected_device()['mac'], HOME[3]['mac'])
+        QTest.mouseClick(view, Qt.LeftButton, Qt.NoModifier, QPoint(3, 3))
+        self.assertEqual(seen[-1], {})
+        self.assertIsNone(view.selected_device())
+
+    def test_drag_rotates_without_selecting(self):
+        view = self.make()
+        seen = []
+        view.device_selected.connect(seen.append)
+        before = view.yaw
+        QTest.mousePress(view, Qt.LeftButton, Qt.NoModifier, QPoint(300, 200))
+        QTest.mouseMove(view, QPoint(340, 200))
+        QTest.mouseRelease(view, Qt.LeftButton, Qt.NoModifier, QPoint(340, 200))
+        self.assertNotEqual(view.yaw, before)
+        self.assertEqual(seen, [])
+
+    def test_keyboard_rotates(self):
+        view = self.make()
+        before = view.yaw
+        QTest.keyClick(view, Qt.Key_Right)
+        self.assertNotEqual(view.yaw, before)
+
+    def test_timer_runs_only_while_visible_and_spins(self):
+        view = self.make()
+        self.assertTrue(view.timer.isActive())
+        before = view.yaw
+        view._advance()
+        self.assertNotEqual(view.yaw, before)
+        view.hide()
+        self.assertFalse(view.timer.isActive())
+
+    def test_selection_is_dropped_when_device_disappears(self):
+        view = self.make()
+        view.selected_mac = HOME[3]['mac']
+        view.set_data({'devices': HOME[:3], 'flagged': set()})
+        self.assertIsNone(view.selected_mac)
+
+    def test_tooltip_text_is_honest_about_guesses(self):
+        text = NetworkMap.describe(HOME[3])
+        self.assertIn('(stima)', text)
+        self.assertIn('Samsung', text)
+        self.assertNotIn('(stima)', NetworkMap.describe(HOME[0]))
+        self.assertIn('casuale', NetworkMap.describe(device(7, randomized=True)))
+
+    def test_every_kind_has_an_icon(self):
+        from PySide6.QtGui import QImage, QPainter
+        for kind in lan_devices.DEVICE_KINDS:
+            image = QImage(60, 60, QImage.Format_ARGB32)
+            image.fill(0)
+            painter = QPainter(image)
+            painter.translate(30, 30)
+            from ui.network_map import draw_icon
+            draw_icon(painter, kind, 20)
+            painter.end()
+            self.assertTrue(any(image.pixelColor(x, y).alpha() for x in range(60) for y in range(60)), kind)
+
+
+@unittest.skipIf(NetworkMap is None, 'PySide6 non disponibile')
+class WindowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_map_tab_shows_archive_and_other_tabs_hide_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'detect.sqlite3'
+            with closing(sqlite3.connect(path)) as store:
+                observed = [{k: d[k] for k in ('mac', 'ip', 'hostname', 'vendor', 'randomized', 'kind', 'is_gateway', 'is_self')}
+                            for d in HOME[:4]]
+                lan_devices.record_scan(store, observed, now='t1')
+            window = MedusaWidget(start_worker=False, settings=QSettings(tmp + '/s.ini', QSettings.IniFormat))
+            window.network_map.database = path
+            window.resize(1000, 850)
+            window.show()
+            try:
+                window.map_tab.click()
+                self.assertTrue(window.network_map.isVisible())
+                self.assertEqual(len(window.network_map.map.placed()), 4)
+                self.assertIn('4 dispositivi noti', window.network_map.status.text())
+                self.assertTrue(window.network_map.map.timer.isActive())
+                window.cases_tab.click()
+                self.assertFalse(window.network_map.isVisible())
+                self.assertFalse(window.network_map.map.timer.isActive())
+                window.map_tab.click()
+                window.ports_tab.click()
+                self.assertFalse(window.network_map.isVisible())
+                window.map_tab.click()
+                window.services_tab.click()
+                self.assertFalse(window.network_map.isVisible())
+                self.assertTrue(window.radar_section.isVisible())
+            finally:
+                window.close()
+                window.deleteLater()
+                self.app.processEvents()
+
+    def test_missing_archive_is_explained(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            window = MedusaWidget(start_worker=False, settings=QSettings(tmp + '/s.ini', QSettings.IniFormat))
+            window.network_map.database = Path(tmp) / 'missing.sqlite3'
+            window.show()
+            try:
+                window.map_tab.click()
+                self.assertIn('non ancora disponibile', window.network_map.status.text())
+            finally:
+                window.close()
+                window.deleteLater()
+
+
+if __name__ == '__main__':
+    unittest.main()

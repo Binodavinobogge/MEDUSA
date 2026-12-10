@@ -1,0 +1,122 @@
+"""Data and geometry for the network map (no Qt here, so it is easy to test).
+
+The map shows what ``core.lan_devices`` has stored: the router in the middle and
+the other devices on rings around it, grouped by kind.  Everything here is
+read-only: the collector (``core.detect``) is the only writer of the archive.
+"""
+import json
+import math
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from typing import Optional
+
+from core import lan_devices
+
+DATABASE = Path.home() / ".medusa" / "detect.sqlite3"
+MAX_NODES = 96  # beyond this the map would be unreadable; the rest is counted, not drawn
+RING_CAPACITY = (6, 10, 16, 22, 28, 34)
+
+# Order of the groups around the router: devices of one kind sit next to each other.
+KIND_ORDER = ("PC", "Telefono", "Tablet", "TV", "Assistente vocale",
+              "Dispositivo smart", "Stampante", "Sconosciuto")
+
+
+def effective_kind(device: dict) -> str:
+    """The kind the user chose, otherwise the automatic guess."""
+    if device.get("is_gateway"):
+        return "Router"
+    return device.get("custom_kind") or device.get("kind") or "Sconosciuto"
+
+
+def display_name(device: dict) -> str:
+    """Name for the label: the user's own name, then hostname, vendor, address."""
+    if device.get("is_self"):
+        return device.get("custom_name") or "Questo PC"
+    return (device.get("custom_name") or device.get("hostname")
+            or device.get("vendor") or device.get("ip") or "Dispositivo")
+
+
+def is_estimated(device: dict) -> bool:
+    """True when the kind is a guess that the user has not confirmed."""
+    return not (device.get("is_gateway") or device.get("is_self") or device.get("custom_kind"))
+
+
+def load(database: Path = DATABASE) -> Optional[dict]:
+    """Read devices and flagged MACs from the archive, or None if it is not there yet.
+
+    Returns ``{"devices": [...], "flagged": {mac, ...}}``.  A device is flagged
+    while the collector holds a ``new_device`` event for it.
+    """
+    if not database.is_file():
+        return None
+    uri = database.as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True, timeout=0.1)) as store:
+        store.row_factory = sqlite3.Row
+        try:
+            rows = store.execute("SELECT * FROM devices").fetchall()
+        except sqlite3.OperationalError:  # table not created yet: no scan has run
+            return {"devices": [], "flagged": set()}
+        devices = [dict(row) for row in rows]
+        flagged = set()
+        try:
+            for (evidence,) in store.execute(
+                "SELECT evidence FROM cases WHERE kind = ?", (lan_devices.KIND,)
+            ):
+                try:
+                    flagged.add(json.loads(evidence).get("mac"))
+                except (ValueError, AttributeError):
+                    continue
+        except sqlite3.OperationalError:
+            pass
+    return {"devices": devices, "flagged": flagged - {None}}
+
+
+def arrange(devices: list[dict], flagged: Optional[set] = None) -> dict:
+    """Place devices around the router.
+
+    Returns ``{"router": device|None, "nodes": [...], "hidden": int}``.  Each node
+    has ``device``, ``angle`` (radians), ``radius`` (0..1 of the map) and ``flagged``.
+    """
+    flagged = flagged or set()
+    router = next((d for d in devices if d.get("is_gateway")), None)
+    others = [d for d in devices if d is not router]
+    # Devices that are online come first, so that a long history never hides them.
+    others.sort(key=lambda d: (not d.get("online"), d.get("last_seen") or ""), reverse=False)
+    shown = others[:MAX_NODES]
+    hidden = len(others) - len(shown)
+
+    def group(d):
+        kind = effective_kind(d)
+        return KIND_ORDER.index(kind) if kind in KIND_ORDER else len(KIND_ORDER)
+
+    shown.sort(key=lambda d: (group(d), display_name(d).lower(), d.get("mac") or ""))
+
+    rings, start = [], 0
+    for capacity in RING_CAPACITY + (RING_CAPACITY[-1],) * 40:
+        if start >= len(shown):
+            break
+        rings.append(shown[start:start + capacity])
+        start += capacity
+    nodes = []
+    for index, members in enumerate(rings):
+        radius = 0.7 if len(rings) == 1 else 0.55 + 0.45 * index / (len(rings) - 1)
+        offset = -math.pi / 2 + (math.pi / max(len(members), 1)) * (index % 2)
+        for position, device in enumerate(members):
+            nodes.append({
+                "device": device,
+                "angle": offset + 2 * math.pi * position / len(members),
+                "radius": radius,
+                "flagged": device.get("mac") in flagged,
+            })
+    return {"router": router, "nodes": nodes, "hidden": max(hidden, 0)}
+
+
+def project(angle: float, radius: float, yaw: float, tilt: float) -> tuple[float, float, float]:
+    """Turn a position on the ring plane into screen coordinates.
+
+    ``yaw`` rotates the plane, ``tilt`` (0..1) squashes it to look at it from an
+    angle.  Returns ``(x, y, depth)`` with x, y in -1..1 and depth in -1 (far) .. 1 (near).
+    """
+    a = angle + yaw
+    return radius * math.cos(a), radius * math.sin(a) * tilt, math.sin(a) * radius
