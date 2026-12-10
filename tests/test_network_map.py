@@ -249,6 +249,32 @@ class WindowTests(unittest.TestCase):
                 window.close()
                 window.deleteLater()
 
+    def test_dashboard_is_the_first_screen_with_panels_below_the_map(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            window = MedusaWidget(start_worker=False, settings=QSettings(tmp + '/s.ini', QSettings.IniFormat))
+            window.network_map.database = Path(tmp) / 'missing.sqlite3'
+            window.network_map.cases_database = Path(tmp) / 'missing.sqlite3'
+            window.resize(1100, 850)
+            window.show()
+            self.app.processEvents()
+            try:
+                self.assertTrue(window.map_tab.isChecked())
+                self.assertTrue(window.network_map.isVisible())
+                self.assertFalse(window.radar_section.isVisible())
+                self.assertFalse(window.heading.isVisible())
+                dashboard = window.network_map
+                self.assertGreaterEqual(dashboard.map.minimumHeight(), 360)
+                # The map takes the first screen; the panels start below the visible area or at its edge.
+                self.assertGreater(dashboard.device_panel.mapTo(dashboard, QPoint(0, 0)).y(), dashboard.map.y() + dashboard.map.minimumHeight() - 1)
+                window.apply_network_snapshot({'ports': {}, 'connections': 7, 'download_bps': 2048, 'upload_bps': 0})
+                self.assertIn('Connessioni attive: 7', dashboard.activity_panel.text.text())
+                window.services_tab.click()
+                self.assertTrue(window.heading.isVisible())
+            finally:
+                window.close()
+                window.deleteLater()
+                self.app.processEvents()
+
 
 if __name__ == '__main__':
     unittest.main()
