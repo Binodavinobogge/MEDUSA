@@ -6,16 +6,18 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import sqlite3
+import subprocess
 import sys
 import time
 
 import psutil
 
-from core import defender_events, file_monitor
+from core import defender_events, file_monitor, lan_devices
 from core.network_monitor import get_network_snapshot
 
 DEFENDER_INTERVAL = 30.0
 FILE_INTERVAL = 5.0
+LAN_INTERVAL = 60.0
 
 
 def acquire_single_instance(database: Path):
@@ -92,6 +94,7 @@ def monitor(database: Path, interval: float) -> None:
         previous = None
         next_defender = 0.0
         next_files = 0.0
+        next_lan = 0.0
         watcher = file_monitor.FileWatcher(file_monitor.default_folders())
         print(f"MEDUSA Detect · {database}", flush=True)
 
@@ -113,6 +116,15 @@ def monitor(database: Path, interval: float) -> None:
                         print(f"File: {stored} nuovi eventi.", flush=True)
                 except (sqlite3.Error, OSError, ValueError) as error:
                     print(f"Controllo file temporaneamente non riuscito: {error}", flush=True)
+
+            if time.monotonic() >= next_lan:
+                next_lan = time.monotonic() + LAN_INTERVAL
+                try:
+                    found = lan_devices.poll(store)
+                    if found:
+                        print(f"Rete: {found} nuovi dispositivi.", flush=True)
+                except (sqlite3.Error, OSError, ValueError, subprocess.SubprocessError) as error:
+                    print(f"Scansione della rete temporaneamente non riuscita: {error}", flush=True)
 
             try:
                 inventory = get_network_snapshot()["socket_inventory"]

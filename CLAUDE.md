@@ -32,6 +32,14 @@ Non fare force-push su `main` e non cancellare branch o PR senza richiesta.
   (SHA-256, firma digitale, provenienza da Internet, cartella) sui file nuovi di tipo interessante; il rilevamento resta a
   Microsoft Defender. Descrizione pubblica onesta: "monitor di rete e di sicurezza locale". Mai scrivere "antivirus",
   "come Avast" o "il primo open source" nei testi pubblici.
+- L'inventario dei dispositivi di rete (`core/lan_devices.py`, tabella `devices`) elenca chi e' presente sulla rete locale
+  (IP, MAC, nome, produttore, tipo stimato). Vede CHI c'e', non cosa fa ogni dispositivo. Sonda solo reti IPv4 private fino a
+  1024 indirizzi, con un pacchetto UDP per indirizzo; il tipo e' una stima e l'utente puo' correggerlo (`custom_name`,
+  `custom_kind`). La prima scansione e' solo la base di partenza; dopo, un MAC mai visto apre l'evento `new_device`.
+  L'elenco produttori IEEE si scarica solo su richiesta (`python -m core.lan_devices --update-oui`).
+- Obiettivo di prodotto (decisione dell'utente): una mappa grafica 3D/animata con il router al centro e i dispositivi
+  intorno (TV, telefoni, PC), eventi di sicurezza come segnalazioni sui nodi. Si costruisce dopo che i dati funzionano.
+  Ispirarsi a uno stile sobrio e tecnico, senza usare logo, colori o diciture di enti reali (es. ACN).
 - Il restyling completo della UI si fa alla fine.
 - L'utente vuole capire ogni passaggio: spiega cosa fa ogni modifica e tieni distinti codice su GitHub,
   modifiche locali, test simulati e prove sul PC Windows.

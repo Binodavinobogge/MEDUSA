@@ -309,7 +309,8 @@ class CasesSection(Section):
                 records = (
                     db.execute(query.format('kind = ?'), ('defender_detection', 100)).fetchall()
                     + db.execute(query.format('kind = ?'), ('new_file', 200)).fetchall()
-                    + db.execute(query.format('kind NOT IN (?, ?)'), ('defender_detection', 'new_file', 300)).fetchall()
+                    + db.execute(query.format('kind = ?'), ('new_device', 100)).fetchall()
+                    + db.execute(query.format('kind NOT IN (?, ?, ?)'), ('defender_detection', 'new_file', 'new_device', 300)).fetchall()
                 )
         except sqlite3.Error:
             self.status.setText('Archivio Detect non leggibile. Riprova con Aggiorna.')
