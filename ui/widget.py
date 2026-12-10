@@ -250,14 +250,29 @@ class ServiceSection(Section):
 TABLE_COLUMNS = 5  # the sixth field, PROVA, is shown under the table
 
 
-class MapSection(Section):
-    """The network map and a short description of the device that was clicked."""
+class Panel(QFrame):
+    """A titled box of the dashboard; the text under the title is replaced as data arrives."""
+    def __init__(self, title, parent=None):
+        super().__init__(parent)
+        self.setObjectName('section')
+        box = layout(self, margins=(16, 12, 16, 14), spacing=8)
+        box.addWidget(label(title.upper(), 'eyebrow'))
+        self.text = label('', 'detail')
+        self.text.setWordWrap(True)
+        self.text.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        box.addWidget(self.text, 1)
+
+
+class MapSection(QWidget):
+    """The home page: the network map fills the first screen, detail panels sit below it."""
     REFRESH_MS = 10000
+    PANEL_HEIGHT = 190
 
     def __init__(self):
-        super().__init__('Dispositivi nella rete', True)
+        super().__init__()
         self.database = map_data.DATABASE
-        box = layout(self.body, margins=(16, 8, 16, 16), spacing=10)
+        self.cases_database = Path.home() / '.medusa' / 'detect.sqlite3'
+        box = layout(self, spacing=14)
         controls = QWidget()
         bar = layout(controls, True)
         self.status = label('', 'muted')
@@ -270,11 +285,20 @@ class MapSection(Section):
         self.map = NetworkMap()
         self.map.device_selected.connect(self.show_detail)
         box.addWidget(self.map)
-        self.detail = label('', 'muted')
-        self.detail.setWordWrap(True)
-        self.detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        box.addWidget(self.detail)
+        row = QWidget()
+        panels = layout(row, True, spacing=14)
+        self.device_panel = Panel('Dispositivo selezionato')
+        self.events_panel = Panel('Eventi recenti')
+        self.activity_panel = Panel('Attività di rete')
+        for panel in (self.device_panel, self.events_panel, self.activity_panel):
+            panel.setMinimumHeight(self.PANEL_HEIGHT)
+            panel.setMinimumWidth(180)
+            panels.addWidget(panel, 1)
+        box.addWidget(row)
+        self.detail = self.device_panel.text
         self.show_detail({})
+        self.events_panel.text.setText('Nessun dato ancora.')
+        self.activity_panel.text.setText('In attesa del monitoraggio…')
         # The archive is written by the collector; re-read it now and then, only while visible.
         self.timer = QTimer(self)
         self.timer.setInterval(self.REFRESH_MS)
@@ -288,13 +312,42 @@ class MapSection(Section):
         super().hideEvent(event)
         self.timer.stop()
 
+    def fit_map(self, available_height):
+        """Make the map fill what is left of the screen above the panels."""
+        used = self.status.sizeHint().height() + self.PANEL_HEIGHT + 2 * 14 + 8
+        self.map.setMinimumHeight(max(360, available_height - used))
+
     def show_detail(self, device):
         if not device:
-            self.detail.setText('Clicca un dispositivo per vedere i dettagli. Trascina la mappa per ruotarla.')
+            self.detail.setText('Clicca un dispositivo sulla mappa per vedere i dettagli. Trascina la mappa per ruotarla.')
             return
         self.detail.setText(NetworkMap.describe(device))
 
+    def set_activity(self, data):
+        ports = data.get('ports', {})
+        active = [f"{name} ({info.get('recent_count', 0)} nuove)" for name, info in ports.items() if info.get('active')]
+        self.activity_panel.text.setText('\n'.join([
+            f"Connessioni attive: {data.get('connections', 0)}",
+            f"Scaricamento {speed(data.get('download_bps', 0))} · Invio {speed(data.get('upload_bps', 0))}",
+            'Servizi con traffico: ' + (', '.join(active) if active else 'nessuno'),
+            'Dettagli nella scheda Panoramica.',
+        ]))
+
+    def refresh_events(self):
+        try:
+            cases = case_view.load_recent(self.cases_database)
+        except sqlite3.Error:
+            self.events_panel.text.setText('Archivio Detect non leggibile.')
+            return
+        if cases is None:
+            self.events_panel.text.setText('Archivio Detect non ancora disponibile.')
+        elif not cases:
+            self.events_panel.text.setText('Nessun evento registrato.')
+        else:
+            self.events_panel.text.setText('\n'.join(f"{c['time'][:5]} {c['time'][11:16]}  {c['event']}" for c in cases))
+
     def refresh(self):
+        self.refresh_events()
         try:
             data = map_data.load(self.database)
         except sqlite3.Error:
@@ -542,9 +595,9 @@ class MedusaWidget(QWidget):
         self.cases_tab.clicked.connect(self.show_cases_view)
         self.map_tab = QPushButton('Mappa')
         self.map_tab.clicked.connect(self.show_map_view)
-        for button in (self.services_tab,self.ports_tab,self.map_tab,self.cases_tab):
+        for button in (self.map_tab,self.services_tab,self.ports_tab,self.cases_tab):
             button.setCheckable(True);button.setAutoExclusive(True);button.setObjectName('navButton');button.setMinimumHeight(39);navbox.addWidget(button)
-        self.services_tab.setChecked(True);side.addWidget(nav)
+        self.map_tab.setChecked(True);side.addWidget(nav)
         self.services_tab.clicked.connect(lambda:self.show_port_view(False));self.ports_tab.clicked.connect(lambda:self.show_port_view(True))
         for key,caption,value in [('connections','Connessioni attive','—'),('recent','Nuove negli ultimi 60 s','—')]:
             group=QWidget();gb=layout(group,spacing=4)
@@ -567,7 +620,7 @@ class MedusaWidget(QWidget):
         self.content=QWidget();self.content.setObjectName('content')
         body=layout(self.content,margins=(0,10,4,16),spacing=16);body.setAlignment(Qt.AlignTop)
         self.scroll.setWidget(self.content);self.scroll.viewport().setAutoFillBackground(False);self.content.setAutoFillBackground(False)
-        heading=QWidget();hb=layout(heading,spacing=5)
+        heading=QWidget();self.heading=heading;hb=layout(heading,spacing=5)
         self.page_title=label('Attività di rete','pageTitle');hb.addWidget(self.page_title)
         self.page_caption=label('Connessioni e processi del tuo PC, in tempo reale.','pageCaption');hb.addWidget(self.page_caption);body.addWidget(heading)
         self.radar_section=Section('Radar delle connessioni',self.saved('radar',True));self.radar_section.setObjectName('radarSection');body.addWidget(self.radar_section)
@@ -586,7 +639,6 @@ class MedusaWidget(QWidget):
         self.cases.hide()
         self.network_map = MapSection()
         body.addWidget(self.network_map)
-        self.network_map.hide()
         self.services_group=QFrame();self.services_group.setObjectName('servicesGroup');sg=layout(self.services_group,margins=(14,6,14,6),spacing=0)
         body.addWidget(self.services_group)
         self.port_rows={}
@@ -627,6 +679,7 @@ class MedusaWidget(QWidget):
         # Recover if a previous monitor was disconnected.
         if not any(screen.availableGeometry().intersects(self.frameGeometry()) for screen in QApplication.screens()):
             self.move(available.topLeft())
+        self.show_map_view()  # the map is the first screen
         self.clock=QTimer(self);self.clock.timeout.connect(self.tick);self.clock.start(1000)
         self.title.pin.setChecked(self.saved('pinned',False))
         if start_worker:
@@ -665,11 +718,16 @@ class MedusaWidget(QWidget):
         for at,color in [(0,'#155c60'),(.16,'#174c53'),(.36,'#203b44'),(.56,'#252d38'),(.76,'#202530'),(1,'#171c25')]:gradient.setColorAt(at,QColor(color))
         path=QPainterPath();path.addRoundedRect(QRectF(self.rect()).adjusted(.5,.5,-.5,-.5),10,10)
         painter.fillPath(path,gradient);painter.setPen(QPen(QColor(218,230,227,36),1));painter.drawPath(path)
+    def fit_map(self):
+        # Content margins above and below the page (10 + 16) are not available to the map.
+        self.network_map.fit_map(self.scroll.viewport().height()-26-(0 if self.heading.isHidden() else self.heading.sizeHint().height()+16))
     def resizeEvent(self,event):
         super().resizeEvent(event)
+        if hasattr(self,'network_map'):self.fit_map()
         if hasattr(self,'inventory'):
             self.inventory.table.setFixedHeight(max(120,min(460,self.height()-340)))
     def show_port_view(self,all_ports):
+        self.heading.show()
         self.cases.hide()
         self.network_map.hide()
         self.inventory.setVisible(all_ports)
@@ -684,12 +742,13 @@ class MedusaWidget(QWidget):
         self.services_group.hide()
         self.traffic.hide()
         self.cases.hide()
-        self.page_title.setText('Mappa della rete')
-        self.page_caption.setText('Il router al centro e i dispositivi della rete locale intorno.')
+        self.heading.hide()
         self.network_map.refresh()
         self.network_map.show()
+        self.fit_map()
         self.scroll.verticalScrollBar().setValue(0)
     def show_cases_view(self):
+        self.heading.show()
         self.network_map.hide()
         self.inventory.hide()
         self.radar_section.hide()
@@ -759,6 +818,7 @@ class MedusaWidget(QWidget):
         if self.closing:return
         self.snapshot=data;self.last_update=time.monotonic();self.error.hide()
         self.inventory.update_rows(data.get("socket_inventory",[]))
+        self.network_map.set_activity(data)
         self.title.status.setText('●  ACTIVE');self.title.status.setProperty('error',False)
         self.title.status.setStyleSheet('color: #75f5ce')
         for name,s in self.port_rows.items():s.update_info(data.get('ports',{}).get(name,{}))
