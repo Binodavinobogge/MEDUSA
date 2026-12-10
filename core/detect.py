@@ -77,10 +77,13 @@ def start_background(database: Path) -> subprocess.Popen:
         options["creationflags"] = 0x00000008 | 0x00000200 | 0x08000000  # detached, own group, no console
     else:
         options["start_new_session"] = True
-    return subprocess.Popen(
-        [str(python), "-m", "core.detect", "--db", str(database)],
-        cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **options,
-    )
+    database.parent.mkdir(parents=True, exist_ok=True)
+    # What the collector says (e.g. why the network cannot be scanned) goes to a log next to the archive.
+    with open(database.with_name("detect.log"), "a", encoding="utf-8") as log:
+        return subprocess.Popen(
+            [str(python), "-m", "core.detect", "--db", str(database)],
+            cwd=root, stdin=subprocess.DEVNULL, stdout=log, stderr=log, **options,
+        )
 
 
 _UNSEEN = object()
@@ -132,6 +135,7 @@ def monitor(database: Path, interval: float) -> None:
         next_defender = 0.0
         next_files = 0.0
         next_lan = 0.0
+        last_lan_problem = object()
         watcher = file_monitor.FileWatcher(file_monitor.default_folders())
         print(f"MEDUSA Detect · {database}", flush=True)
 
@@ -157,7 +161,12 @@ def monitor(database: Path, interval: float) -> None:
             if time.monotonic() >= next_lan:
                 next_lan = time.monotonic() + LAN_INTERVAL
                 try:
-                    found = lan_devices.poll(store)
+                    network = lan_devices.find_network()
+                    problem = lan_devices.network_problem(network)
+                    if problem != last_lan_problem:  # say it once, not every minute
+                        last_lan_problem = problem
+                        print("Rete: " + (problem or "scansione possibile."), flush=True)
+                    found = lan_devices.poll(store, network)
                     if found:
                         print(f"Rete: {found} nuovi dispositivi.", flush=True)
                 except (sqlite3.Error, OSError, ValueError, subprocess.SubprocessError) as error:
