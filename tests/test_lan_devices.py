@@ -127,6 +127,25 @@ class NamesAndVendorsTests(unittest.TestCase):
         self.assertEqual(ld.load_oui(Path("/nonexistent/oui.txt")), {})
 
 
+class OuiImportTests(unittest.TestCase):
+    def test_import_accepts_a_real_looking_list_and_rejects_anything_else(self):
+        import tempfile
+        from pathlib import Path
+
+        lines = "".join(f"{i:06X}".replace("", "-")[1:-1] and
+                        f"{(i >> 16) & 255:02X}-{(i >> 8) & 255:02X}-{i & 255:02X}   (hex)\t\tVendor {i}\n"
+                        for i in range(1500))
+        with tempfile.TemporaryDirectory() as folder:
+            source, target = Path(folder, "oui.txt"), Path(folder, "out", "oui.txt")
+            source.write_text(lines)
+            self.assertEqual(ld.import_oui(source, target), 1500)
+            self.assertEqual(len(ld.load_oui(target)), 1500)
+            source.write_text("<html>Accesso negato dal proxy</html>")
+            with self.assertRaises(ValueError):
+                ld.import_oui(source, Path(folder, "other.txt"))
+            self.assertFalse(Path(folder, "other.txt").exists())
+
+
 class StorageTests(unittest.TestCase):
     def test_first_scan_is_a_silent_baseline(self):
         db = store()
