@@ -128,7 +128,7 @@ class MapWidgetTests(unittest.TestCase):
         items = view.placed()
         self.assertEqual(len(items), 5)  # router + 4 others
         for item in items:
-            found = view.device_at(QPointF(item['x'], item['y'] - 16))
+            found = view.device_at(QPointF(item['x'], item['y']))
             self.assertIsNotNone(found)
         self.assertIsNone(view.device_at(QPointF(2, 2)))
         image = view.grab().toImage()
@@ -140,7 +140,7 @@ class MapWidgetTests(unittest.TestCase):
         seen = []
         view.device_selected.connect(seen.append)
         tv = next(i for i in view.placed() if i['device']['mac'] == HOME[3]['mac'])
-        QTest.mouseClick(view, Qt.LeftButton, Qt.NoModifier, QPoint(int(tv['x']), int(tv['y'] - 16)))
+        QTest.mouseClick(view, Qt.LeftButton, Qt.NoModifier, QPoint(int(tv['x']), int(tv['y'])))
         self.assertEqual(seen[-1]['mac'], HOME[3]['mac'])
         self.assertEqual(view.selected_device()['mac'], HOME[3]['mac'])
         QTest.mouseClick(view, Qt.LeftButton, Qt.NoModifier, QPoint(3, 3))

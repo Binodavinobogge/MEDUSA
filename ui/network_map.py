@@ -1,19 +1,22 @@
-"""Network map: the router in the middle, the devices on tilted rings around it.
+"""Network map: the router on a glowing base, the devices as glass cards around it.
 
-It is a drawing made with QPainter, not a real 3D scene: the rings lie on a plane
-that is seen from an angle (``TILT``) and turns slowly, so nearer devices are drawn
-bigger and in front.  Drag with the mouse (or use the arrow keys) to turn it.
+It is a drawing made with QPainter, not a real 3D scene: the cards stand on a tilted ring
+that turns slowly. Cards in front are big and full width, cards at the sides are narrow and
+sheared (as if curved around the router), cards behind are smaller and fainter.
+Drag with the mouse (or use the arrow keys) to turn it.
 """
 import math
+import zlib
 
 from PySide6.QtCore import Qt, QPointF, QRectF, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QRadialGradient
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPen, QRadialGradient, QTransform
 from PySide6.QtWidgets import QToolTip, QWidget
 
 from core import network_map
 
 TILT = 0.46          # 1 = seen from above, 0 = edge-on
-LIFT = 16            # how far nodes float above their shadow on the plane, in pixels
+LIFT = 22            # how far nodes float above their shadow on the plane, in pixels
+CARD_W, CARD_H = 132.0, 52.0   # a device card, in pixels, before perspective
 SPIN = 0.0035        # radians per frame while the map turns by itself
 FRAME_MS = 33
 
@@ -119,27 +122,53 @@ class NetworkMap(QWidget):
     # -------------------------------------------------------------- geometry
     def _scale(self):
         w, h = self.width(), self.height()
-        return max(40.0, min(w / 2 - 70, (h / 2 - 56 - LIFT) / TILT))
+        return max(40.0, min(w / 2 - CARD_W * 0.6, (h / 2 - 70 - LIFT) / TILT))
+
+    def _center(self):
+        return self.width() / 2, self.height() / 2 + 26
 
     def placed(self):
-        """Every drawable thing with its screen position, farthest first."""
-        cx, cy, rx = self.width() / 2, self.height() / 2 + LIFT / 2, self._scale()
+        """Every drawable thing with its screen position, farthest first.
+
+        Devices are glass cards standing on a ring and facing the router: the cards
+        at the sides are seen edge-on (narrow and sheared), the ones in front are full width.
+        """
+        cx, cy = self._center()
+        rx = self._scale()
+        count = len(self.arrangement["nodes"])
+        shrink = 1.0 if count <= 16 else max(0.62, 1 - (count - 16) / 90)
         items = []
         router = self.arrangement["router"]
         if router:
-            items.append({"device": router, "x": cx, "y": cy, "depth": 0.0, "size": 30.0,
-                          "flagged": False, "router": True})
+            items.append({"device": router, "x": cx, "y": cy - 34, "depth": 0.0, "w": 74.0, "h": 74.0,
+                          "sx": 1.0, "shear": 0.0, "flagged": False, "router": True})
         for node in self.arrangement["nodes"]:
             x, y, depth = network_map.project(node["angle"], node["radius"], self.yaw, TILT)
-            items.append({"device": node["device"], "x": cx + x * rx, "y": cy + y * rx, "depth": depth,
-                          "size": 19.0 * (1 + 0.22 * depth), "flagged": node["flagged"], "router": False})
+            facing = abs(math.sin(node["angle"] + self.yaw))       # 1 in front/behind, 0 at the sides
+            scale = shrink * (1 + 0.22 * depth)
+            items.append({"device": node["device"], "x": cx + x * rx, "y": cy + y * rx - LIFT, "depth": depth,
+                          "w": CARD_W * scale, "h": CARD_H * scale, "sx": 0.42 + 0.58 * facing,
+                          "shear": -0.22 * math.cos(node["angle"] + self.yaw) * (1 - facing * 0.4),
+                          "flagged": node["flagged"], "router": False})
         items.sort(key=lambda i: i["depth"])
         return items
 
+    @staticmethod
+    def card_transform(item) -> QTransform:
+        t = QTransform()
+        t.translate(item["x"], item["y"])
+        t.shear(0, item["shear"])
+        t.scale(item["sx"], 1.0)
+        return t
+
     def device_at(self, pos):
-        """The device under ``pos`` (nearest one wins), or None."""
+        """The device whose card is under ``pos`` (the nearest one wins), or None."""
         for item in reversed(self.placed()):
-            if math.hypot(pos.x() - item["x"], pos.y() - (item["y"] - LIFT)) <= item["size"] + 4:
+            local, ok = self.card_transform(item).inverted()
+            if not ok:
+                continue
+            point = local.map(pos)
+            if abs(point.x()) <= item["w"] / 2 and abs(point.y()) <= item["h"] / 2:
                 return item["device"]
         return None
 
@@ -229,15 +258,18 @@ class NetworkMap(QWidget):
             p.setPen(QColor("#b5cac5"))
             p.drawText(self.rect().adjusted(24, 0, -24, 0), Qt.AlignCenter | Qt.TextWordWrap, self.message)
             return
-        cx, cy, rx = self.width() / 2, self.height() / 2 + LIFT / 2, self._scale()
+        cx, cy = self._center()
+        rx = self._scale()
         self._draw_plane(p, cx, cy, rx)
         center = next((i for i in items if i["router"]), None)
-        for item in items:
-            if item["router"]:
-                continue
-            self._draw_link(p, center, item)
-        for item in items:
-            self._draw_node(p, item)
+        back = [i for i in items if i["depth"] < 0 and not i["router"]]
+        front = [i for i in items if i["depth"] >= 0 and not i["router"]]
+        for item in back:
+            self._draw_card(p, item, center)
+        if center:
+            self._draw_pedestal(p, center, cx, cy)
+        for item in front:
+            self._draw_card(p, item, center)
         if self.arrangement["hidden"]:
             p.setPen(QColor("#b5cac5"))
             p.drawText(QRectF(0, self.height() - 26, self.width() - 12, 20), Qt.AlignRight | Qt.AlignVCenter,
@@ -246,86 +278,140 @@ class NetworkMap(QWidget):
     def _draw_plane(self, p, cx, cy, rx):
         radii = sorted({round(n["radius"], 3) for n in self.arrangement["nodes"]}) or [0.7]
         for radius in radii:
-            p.setPen(QPen(QColor(120, 220, 200, 46), 1.2, Qt.DashLine))
+            p.setPen(QPen(QColor(101, 231, 197, 70), 1.4))
             p.setBrush(Qt.NoBrush)
             p.drawEllipse(QPointF(cx, cy), radius * rx, radius * rx * TILT)
         glow = QRadialGradient(QPointF(cx, cy), max(radii) * rx)
-        glow.setColorAt(0, QColor(101, 231, 197, 34))
-        glow.setColorAt(1, QColor(101, 231, 197, 0))
+        glow.setColorAt(0, QColor(60, 140, 255, 55))
+        glow.setColorAt(1, QColor(60, 140, 255, 0))
         p.setPen(Qt.NoPen)
         p.setBrush(QBrush(glow))
         p.drawEllipse(QPointF(cx, cy), max(radii) * rx, max(radii) * rx * TILT)
 
-    def _draw_link(self, p, center, item):
-        if center is None:
-            return
-        online = bool(item["device"].get("online"))
-        a = QPointF(center["x"], center["y"] - LIFT)
-        b = QPointF(item["x"], item["y"] - LIFT)
-        color = QColor("#ffb020") if item["flagged"] else QColor("#65e7c5")
-        color.setAlpha(120 if online else 40)
-        p.setPen(QPen(color, 1.3 if online else 1.0, Qt.SolidLine if online else Qt.DotLine))
-        p.drawLine(a, b)
-        if online:  # a small pulse travelling from the router to the device
-            t = (self.phase / (2 * math.pi) + (hash(item["device"]["mac"]) % 100) / 100) % 1
-            q = QPointF(a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t)
-            pulse = QColor(color)
-            pulse.setAlpha(230)
-            p.setPen(Qt.NoPen)
-            p.setBrush(pulse)
-            p.drawEllipse(q, 2.2, 2.2)
+    def _draw_pedestal(self, p, item, cx, cy):
+        """The router floats above a round glowing base, like a hologram."""
+        base = color_for("Router")
+        for k, (w, h, alpha) in enumerate(((120, 120 * TILT, 255), (96, 96 * TILT, 255), (74, 74 * TILT, 255))):
+            p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), 70 + 60 * k), 1.2))
+            p.setBrush(QColor(14 + 6 * k, 22 + 6 * k, 34 + 8 * k, alpha))
+            p.drawEllipse(QPointF(cx, cy + 10 - k * 5), w / 2, h / 2)
+        for k in range(2):  # light rings rising from the base
+            grow = (self.phase / (2 * math.pi) + k / 2) % 1
+            ring = QColor(base)
+            ring.setAlpha(int(150 * (1 - grow)))
+            p.setPen(QPen(ring, 1.6))
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(QPointF(cx, cy + 2 - grow * 30), 58 + grow * 14, (58 + grow * 14) * TILT)
+        beam = QLinearGradient(0, cy - 70, 0, cy + 4)
+        beam.setColorAt(0, QColor(base.red(), base.green(), base.blue(), 0))
+        beam.setColorAt(1, QColor(base.red(), base.green(), base.blue(), 90))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(beam))
+        p.drawPolygon([QPointF(cx - 22, cy - 70), QPointF(cx + 22, cy - 70), QPointF(cx + 52, cy), QPointF(cx - 52, cy)])
+        selected = item["device"]["mac"] == self.selected_mac
+        top = QPointF(item["x"], item["y"] - 4 + 3 * math.sin(self.phase))
+        halo = QRadialGradient(top, 64)
+        halo.setColorAt(0, QColor(base.red(), base.green(), base.blue(), 140))
+        halo.setColorAt(1, QColor(base.red(), base.green(), base.blue(), 0))
+        p.setBrush(QBrush(halo))
+        p.drawEllipse(top, 64, 64)
+        body = QRadialGradient(QPointF(top.x() - 10, top.y() - 14), 52)
+        body.setColorAt(0, base.lighter(135))
+        body.setColorAt(1, base.darker(200))
+        p.setPen(QPen(QColor("#ffffff") if selected else base.lighter(130), 2.4 if selected else 1.6))
+        p.setBrush(QBrush(body))
+        p.drawEllipse(top, 30, 30)
+        p.save()
+        p.translate(top)
+        draw_icon(p, "Router", 30)
+        p.restore()
+        font = QFont("Segoe UI", 10, QFont.DemiBold)
+        p.setFont(font)
+        p.setPen(QColor("#f0f6f4"))
+        p.drawText(QRectF(item["x"] - 80, cy + 26, 160, 20), Qt.AlignHCenter | Qt.AlignTop,
+                   network_map.display_name(item["device"]))
 
-    def _draw_node(self, p, item):
-        device, x, y, r = item["device"], item["x"], item["y"], item["size"]
+    def _draw_card(self, p, item, center):
+        device, w, h = item["device"], item["w"], item["h"]
         kind = network_map.effective_kind(device)
         base = color_for(kind)
-        online = bool(device.get("online")) or item["router"]
+        online = bool(device.get("online"))
         selected = device["mac"] == self.selected_mac
         hovered = device["mac"] == self.hover_mac
+        depth_fade = 0.72 + 0.28 * (item["depth"] + 1) / 2
         p.save()
-        p.setOpacity(1.0 if online else 0.42)
-        # shadow on the ring plane, which gives the feeling of floating
+        p.setOpacity((1.0 if online else 0.45) * depth_fade)
+        cx, cy = self._center()
+        # link from the base of the router to the foot of the card, with a travelling pulse
+        if center:
+            a = QPointF(cx, cy)
+            b = QPointF(item["x"], item["y"] + h / 2 + LIFT * 0.6)
+            line = QColor("#ffb020") if item["flagged"] else base
+            line.setAlpha(90 if online else 30)
+            p.setPen(QPen(line, 1.1, Qt.SolidLine if online else Qt.DotLine))
+            p.drawLine(a, b)
+            if online:
+                t = (self.phase / (2 * math.pi) + (zlib.crc32(device["mac"].encode()) % 100) / 100) % 1
+                p.setPen(Qt.NoPen)
+                pulse = QColor(line)
+                pulse.setAlpha(230)
+                p.setBrush(pulse)
+                p.drawEllipse(QPointF(a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t), 2.2, 2.2)
+        # glowing foot on the plane
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(0, 0, 0, 90))
-        p.drawEllipse(QPointF(x, y), r * 0.9, r * 0.9 * TILT)
-        p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), 70), 1))
-        p.drawLine(QPointF(x, y), QPointF(x, y - LIFT))
-        top = QPointF(x, y - LIFT)
-        if item["router"]:
-            for k in range(3):  # pulsing rings around the router
-                grow = (self.phase / (2 * math.pi) + k / 3) % 1
-                ring = QColor(base)
-                ring.setAlpha(int(110 * (1 - grow)))
-                p.setPen(QPen(ring, 1.4))
-                p.setBrush(Qt.NoBrush)
-                p.drawEllipse(top, r + grow * 26, r + grow * 26)
-        halo = QRadialGradient(top, r * 1.9)
-        halo.setColorAt(0, QColor(base.red(), base.green(), base.blue(), 110 if (selected or hovered) else 60))
-        halo.setColorAt(1, QColor(base.red(), base.green(), base.blue(), 0))
+        foot = QRadialGradient(QPointF(item["x"], item["y"] + h / 2 + LIFT * 0.6), w * 0.36 * item["sx"])
+        foot.setColorAt(0, QColor(base.red(), base.green(), base.blue(), 90))
+        foot.setColorAt(1, QColor(base.red(), base.green(), base.blue(), 0))
+        p.setBrush(QBrush(foot))
+        p.drawEllipse(QPointF(item["x"], item["y"] + h / 2 + LIFT * 0.6), w * 0.36 * item["sx"], w * 0.36 * item["sx"] * TILT)
+        p.setTransform(self.card_transform(item), True)
+        rect = QRectF(-w / 2, -h / 2, w, h)
+        glass = QLinearGradient(rect.topLeft(), rect.bottomRight())
+        glass.setColorAt(0, QColor(190, 225, 255, 70 if (selected or hovered) else 46))
+        glass.setColorAt(1, QColor(80, 130, 200, 26))
+        p.setPen(QPen(QColor("#ffffff") if selected else QColor(base.red(), base.green(), base.blue(), 190 if hovered else 130),
+                      2.0 if selected else 1.2))
+        p.setBrush(QBrush(glass))
+        p.drawRoundedRect(rect, 9 * w / CARD_W, 9 * w / CARD_W)
+        u = h / CARD_H
+        icon_r = 15 * u
+        icon_center = QPointF(rect.left() + 10 * u + icon_r, 0)
+        orb = QRadialGradient(QPointF(icon_center.x() - 4 * u, icon_center.y() - 5 * u), icon_r * 1.5)
+        orb.setColorAt(0, base.lighter(130))
+        orb.setColorAt(1, base.darker(200))
+        p.setPen(QPen(base.lighter(125), 1.1))
+        p.setBrush(QBrush(orb))
+        p.drawEllipse(icon_center, icon_r, icon_r)
+        p.save()
+        p.translate(icon_center)
+        draw_icon(p, kind, icon_r)
+        p.restore()
+        text_left = icon_center.x() + icon_r + 8 * u
+        text_w = rect.right() - 8 * u - text_left
+        name_font = QFont("Segoe UI", max(6, int(9 * u)), QFont.DemiBold)
+        small = QFont("Segoe UI", max(5, int(7.5 * u)))
+        p.setFont(name_font)
+        p.setPen(QColor("#f0f6f4"))
+        p.drawText(QRectF(text_left, -h / 2 + 8 * u, text_w, 16 * u), Qt.AlignLeft | Qt.AlignVCenter,
+                   QFontMetrics(name_font).elidedText(network_map.display_name(device), Qt.ElideRight, int(text_w)))
+        p.setFont(small)
+        p.setPen(QColor(base.lighter(150)))
+        label = kind + (" (stima)" if network_map.is_estimated(device) else "")
+        p.drawText(QRectF(text_left, -h / 2 + 24 * u, text_w, 12 * u), Qt.AlignLeft | Qt.AlignVCenter,
+                   QFontMetrics(small).elidedText(label, Qt.ElideRight, int(text_w)))
+        p.setPen(QColor(190, 205, 215))
+        p.drawText(QRectF(text_left, -h / 2 + 36 * u, text_w, 12 * u), Qt.AlignLeft | Qt.AlignVCenter, device.get("ip") or "")
+        dot = QColor("#4ee6a8") if online else QColor("#7d8a96")
         p.setPen(Qt.NoPen)
-        p.setBrush(QBrush(halo))
-        p.drawEllipse(top, r * 1.9, r * 1.9)
-        body = QRadialGradient(QPointF(top.x() - r * 0.3, top.y() - r * 0.4), r * 1.4)
-        body.setColorAt(0, base.lighter(130))
-        body.setColorAt(1, base.darker(190))
-        p.setPen(QPen(QColor("#ffffff") if selected else base.lighter(125), 2.2 if selected else 1.3))
-        p.setBrush(QBrush(body))
-        p.drawEllipse(top, r, r)
-        p.translate(top)
-        draw_icon(p, kind, r)
-        p.translate(-top.x(), -top.y())
+        p.setBrush(dot)
+        p.drawEllipse(QPointF(rect.right() - 9 * u, rect.top() + 9 * u), 3 * u, 3 * u)
         if item["flagged"]:
-            badge = QPointF(top.x() + r * 0.8, top.y() - r * 0.8)
+            badge = QPointF(rect.right() - 2 * u, rect.top() - 2 * u)
             wobble = 1 + 0.12 * math.sin(self.phase * 2)
             p.setPen(QPen(QColor("#2a1d05"), 1))
             p.setBrush(ALERT)
-            p.drawEllipse(badge, 7 * wobble, 7 * wobble)
+            p.drawEllipse(badge, 8 * u * wobble, 8 * u * wobble)
             p.setPen(QColor("#2a1d05"))
-            p.setFont(QFont("Segoe UI", 8, QFont.Bold))
-            p.drawText(QRectF(badge.x() - 7, badge.y() - 7, 14, 14), Qt.AlignCenter, "!")
-        font = QFont("Segoe UI", 9, QFont.DemiBold if (selected or item["router"]) else QFont.Normal)
-        p.setFont(font)
-        text = QFontMetrics(font).elidedText(network_map.display_name(device), Qt.ElideRight, 120)
-        p.setPen(QColor("#f0f6f4") if online else QColor("#9fb0ac"))
-        p.drawText(QRectF(x - 62, y + 6, 124, 18), Qt.AlignHCenter | Qt.AlignTop, text)
+            p.setFont(QFont("Segoe UI", max(6, int(9 * u)), QFont.Bold))
+            p.drawText(QRectF(badge.x() - 8 * u, badge.y() - 8 * u, 16 * u, 16 * u), Qt.AlignCenter, "!")
         p.restore()
