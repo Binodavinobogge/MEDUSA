@@ -36,7 +36,8 @@ Non fare force-push su `main` e non cancellare branch o PR senza richiesta.
   (IP, MAC, nome, produttore, tipo stimato). Vede CHI c'e', non cosa fa ogni dispositivo. Sonda solo reti IPv4 private fino a
   1024 indirizzi, con un pacchetto UDP per indirizzo; il tipo e' una stima e l'utente puo' correggerlo (`custom_name`,
   `custom_kind`). La prima scansione e' solo la base di partenza; dopo, un MAC mai visto apre l'evento `new_device`.
-  L'elenco produttori IEEE si scarica solo su richiesta (`python -m core.lan_devices --update-oui`).
+  L'elenco produttori IEEE si scarica solo su richiesta (`python -m core.lan_devices --update-oui`, oppure si importa un file
+  scaricato col browser con `--import-oui`). Mai disattivare la verifica dei certificati HTTPS per aggirare un errore.
 - Obiettivo di prodotto (decisione dell'utente): una mappa grafica 3D/animata con il router al centro e i dispositivi
   intorno (TV, telefoni, PC), eventi di sicurezza come segnalazioni sui nodi. Si costruisce dopo che i dati funzionano.
   Ispirarsi a uno stile sobrio e tecnico, senza usare logo, colori o diciture di enti reali (es. ACN).

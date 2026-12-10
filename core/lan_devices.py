@@ -27,6 +27,7 @@ from pathlib import Path
 import re
 import socket
 import sqlite3
+import ssl
 import subprocess
 import sys
 import time
@@ -273,12 +274,21 @@ def update_oui(path: Path = OUI_FILE) -> int:
     request = Request(OUI_URL, headers={"User-Agent": "MEDUSA"})
     with urlopen(request, timeout=30) as response:
         text = response.read().decode("utf-8", errors="replace")
+    return _save_oui(text, path)
+
+
+def _save_oui(text: str, path: Path) -> int:
     table = parse_oui(text)
     if len(table) < 1000:
-        raise ValueError("Il file scaricato non sembra l'elenco IEEE: non lo salvo.")
+        raise ValueError("Il file non sembra l'elenco IEEE dei produttori: non lo salvo.")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return len(table)
+
+
+def import_oui(source: Path, path: Path = OUI_FILE) -> int:
+    """Use an ``oui.txt`` the user downloaded with the browser. Returns the prefixes."""
+    return _save_oui(source.read_text(encoding="utf-8", errors="replace"), path)
 
 
 _KIND_WORDS = (
@@ -424,9 +434,29 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Elenca i dispositivi della rete locale.")
     parser.add_argument("--update-oui", action="store_true",
                         help="Scarica l'elenco pubblico dei produttori (IEEE) in ~/.medusa/oui.txt")
+    parser.add_argument("--import-oui", type=Path, metavar="FILE",
+                        help="Importa un oui.txt scaricato a mano con il browser")
     args = parser.parse_args()
+    if args.import_oui:
+        try:
+            print(f"Elenco produttori importato: {import_oui(args.import_oui)} prefissi.")
+        except (OSError, ValueError) as error:
+            print(f"Importazione non riuscita: {error}")
+        return
     if args.update_oui:
-        print(f"Elenco produttori salvato: {update_oui()} prefissi.")
+        try:
+            print(f"Elenco produttori salvato: {update_oui()} prefissi.")
+        except ssl.SSLError as error:
+            print(
+                "Download rifiutato: il certificato del sito non e' considerato attendibile da Python\n"
+                "(di solito un antivirus, una VPN o un proxy che ispeziona il traffico HTTPS).\n"
+                "MEDUSA non disattiva il controllo dei certificati. Scarica il file col browser da\n"
+                f"  {OUI_URL}\n"
+                "e importalo con:  python -m core.lan_devices --import-oui <percorso del file>\n"
+                f"({error})"
+            )
+        except (OSError, ValueError) as error:  # URLError is an OSError
+            print(f"Download non riuscito: {error}")
         return
     network = find_network()
     if network is None or not probe_hosts(network):
