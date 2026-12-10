@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from core.detect import acquire_single_instance
+from core.detect import acquire_single_instance, is_running
 
 
 class SingleInstanceTests(unittest.TestCase):
@@ -31,6 +31,19 @@ class SingleInstanceTests(unittest.TestCase):
             self.assertIsNotNone(b)
             a.close()
             b.close()
+
+
+class IsRunningTests(unittest.TestCase):
+    def test_reports_the_lock_without_creating_files_or_disturbing_the_collector(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "detect.sqlite3"
+            self.assertFalse(is_running(database))
+            self.assertEqual(list(Path(folder).iterdir()), [])
+            collector = acquire_single_instance(database)
+            self.assertTrue(is_running(database))
+            self.assertTrue(is_running(database))  # asking twice did not release it
+            collector.close()
+            self.assertFalse(is_running(database))
 
 
 if __name__ == "__main__":
