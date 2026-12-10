@@ -103,6 +103,18 @@ class SweepLimitsTests(unittest.TestCase):
         self.assertEqual(len(ld.probe_hosts(ld.Network("192.168.0.1", "192.168.0.2", 22, "eth0"))), 1021)  # /22: still allowed
 
 
+class NetworkProblemTests(unittest.TestCase):
+    def test_each_reason_is_explained_and_a_normal_network_has_none(self):
+        self.assertIn("offline", ld.network_problem(None))
+        self.assertIn("non e' privata", ld.network_problem(ld.Network("8.8.8.1", "8.8.8.8", 24, "eth0")))
+        self.assertIn("limite", ld.network_problem(ld.Network("10.0.0.1", "10.0.0.2", 8, "eth0")))
+        self.assertIsNone(ld.network_problem(ld.Network("192.168.1.1", "192.168.1.10", 24, "eth0")))
+
+    def test_poll_without_a_scannable_network_stores_nothing(self):
+        store = sqlite3.connect(":memory:")
+        self.assertEqual(ld.poll(store, ld.Network("8.8.8.1", "8.8.8.8", 24, "eth0")), 0)
+
+
 class NamesAndVendorsTests(unittest.TestCase):
     OUI = "AA-BB-CC   (hex)\t\tAcme Networks\nAABBCC     (base 16)\t\tAcme Networks\n\n11-22-33   (hex)\t\tTV Maker Ltd\n"
 
