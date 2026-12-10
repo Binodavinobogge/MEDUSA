@@ -82,7 +82,7 @@ The **Mappa** tab draws the devices found by the Detect collector: the router in
 
 ![Network map](preview/mappa-rete.png)
 
-The map only shows who is on the network, not what each device does. The device type is an estimate based on the host name and manufacturer, and the map says so. It reads the Detect archive read-only; the collector must be running to fill it.
+The map only shows who is on the network, not what each device does. The device type is an estimate based on the host name and manufacturer, and the map says so. It reads the Detect archive read-only; the collector must be running to fill it. If it is not running, the map says so and shows an **Avvia Detect** button that starts it in the background (for starting at every Windows logon see `windows/README.md`).
 
 ## Get started
 

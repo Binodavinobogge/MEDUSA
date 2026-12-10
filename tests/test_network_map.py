@@ -243,8 +243,11 @@ class WindowTests(unittest.TestCase):
             window.network_map.database = Path(tmp) / 'missing.sqlite3'
             window.show()
             try:
+                window.network_map.collector_running = lambda db: False
                 window.map_tab.click()
-                self.assertIn('non ancora disponibile', window.network_map.status.text())
+                self.assertIn('non in esecuzione', window.network_map.status.text())
+                self.assertIn('Avvia Detect', window.network_map.map.message)
+                self.assertFalse(window.network_map.start_button.isHidden())
             finally:
                 window.close()
                 window.deleteLater()
@@ -270,6 +273,50 @@ class WindowTests(unittest.TestCase):
                 self.assertIn('Connessioni attive: 7', dashboard.activity_panel.text.text())
                 window.services_tab.click()
                 self.assertTrue(window.heading.isVisible())
+            finally:
+                window.close()
+                window.deleteLater()
+                self.app.processEvents()
+
+    def test_start_button_starts_the_collector_and_waiting_state_is_explained(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            window = MedusaWidget(start_worker=False, settings=QSettings(tmp + '/s.ini', QSettings.IniFormat))
+            dashboard = window.network_map
+            dashboard.database = Path(tmp) / 'detect.sqlite3'
+            started = []
+            state = {'running': False}
+            dashboard.collector_running = lambda db: state['running']
+            dashboard.collector_start = lambda db: started.append(db)
+            window.show()
+            try:
+                dashboard.refresh()
+                dashboard.start_button.click()
+                self.assertEqual(started, [dashboard.database])
+                self.assertIn('in avvio', dashboard.status.text())
+                state['running'] = True
+                dashboard.refresh()
+                self.assertTrue(dashboard.start_button.isHidden())
+                self.assertIn('in attesa della prima scansione', dashboard.status.text())
+                self.assertIn('sta cercando', dashboard.map.message)
+            finally:
+                window.close()
+                window.deleteLater()
+                self.app.processEvents()
+
+    def test_failed_start_is_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            window = MedusaWidget(start_worker=False, settings=QSettings(tmp + '/s.ini', QSettings.IniFormat))
+            dashboard = window.network_map
+            dashboard.database = Path(tmp) / 'detect.sqlite3'
+            dashboard.collector_running = lambda db: False
+
+            def refuse(db):
+                raise OSError('accesso negato')
+            dashboard.collector_start = refuse
+            try:
+                dashboard.start_detect()
+                self.assertIn('accesso negato', dashboard.status.text())
+                self.assertTrue(dashboard.start_button.isEnabled())
             finally:
                 window.close()
                 window.deleteLater()
