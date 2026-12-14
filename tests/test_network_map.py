@@ -77,6 +77,13 @@ class DataTests(unittest.TestCase):
         self.assertGreater(len({n['radius'] for n in arranged['nodes']}), 1)
         self.assertTrue(all(0 < n['radius'] <= 1 for n in arranged['nodes']))
 
+    def test_summary_is_written_from_the_archive(self):
+        info = network_map.summarize(HOME, {HOME[3]['mac'], 'not-in-list'})
+        self.assertEqual(info, {'router_ip': '192.168.1.1', 'subnet': '192.168.1.x', 'total': 5,
+                                'online': 4, 'flagged': 1})
+        self.assertEqual(network_map.summarize([])['router_ip'], None)
+        self.assertEqual(network_map.summarize(HOME[2:])['subnet'], None)
+
     def test_arrange_without_devices_or_router(self):
         self.assertEqual(network_map.arrange([]), {'router': None, 'nodes': [], 'hidden': 0})
         self.assertIsNone(network_map.arrange(HOME[2:])['router'])
