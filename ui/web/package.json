@@ -1,0 +1,12 @@
+{
+  "name": "medusa-map3d",
+  "private": true,
+  "description": "Build files for the 3D network map (the bundle is committed; Node is only needed to rebuild it).",
+  "scripts": {
+    "build": "esbuild src/map3d.js --bundle --minify --format=iife --target=chrome100 --outfile=map3d.bundle.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.5",
+    "three": "0.170.0"
+  }
+}

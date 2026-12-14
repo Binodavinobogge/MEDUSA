@@ -10,6 +10,8 @@ from contextlib import closing
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+os.environ['MEDUSA_MAP'] = 'classic'   # tests run without a GPU: use the QPainter map
+
 from core import lan_devices, network_map
 
 
@@ -99,7 +101,7 @@ class DataTests(unittest.TestCase):
 
 try:
     from PySide6.QtWidgets import QApplication
-    from PySide6.QtCore import QPoint, QPointF, QSettings, Qt
+    from PySide6.QtCore import QObject, QPoint, QPointF, QSettings, Qt, Signal
     from PySide6.QtTest import QTest
     from ui.network_map import NetworkMap
     from ui.widget import MedusaWidget
@@ -239,12 +241,12 @@ class WindowTests(unittest.TestCase):
             try:
                 window.map_tab.click()
                 self.assertTrue(window.network_map.isVisible())
-                self.assertEqual(len(window.network_map.map.placed()), 4)
+                self.assertEqual(len(window.network_map.map.classic.placed()), 4)
                 self.assertIn('4 dispositivi noti', window.network_map.status.text())
-                self.assertTrue(window.network_map.map.timer.isActive())
+                self.assertTrue(window.network_map.map.classic.timer.isActive())
                 window.cases_tab.click()
                 self.assertFalse(window.network_map.isVisible())
-                self.assertFalse(window.network_map.map.timer.isActive())
+                self.assertFalse(window.network_map.map.classic.timer.isActive())
                 window.map_tab.click()
                 window.ports_tab.click()
                 self.assertFalse(window.network_map.isVisible())
@@ -266,7 +268,7 @@ class WindowTests(unittest.TestCase):
                 window.network_map.collector_running = lambda db: False
                 window.map_tab.click()
                 self.assertIn('non in esecuzione', window.network_map.status.text())
-                self.assertIn('Avvia Detect', window.network_map.map.message)
+                self.assertIn('Avvia Detect', window.network_map.map.classic.message)
                 self.assertFalse(window.network_map.start_button.isHidden())
             finally:
                 window.close()
@@ -317,7 +319,7 @@ class WindowTests(unittest.TestCase):
                 dashboard.refresh()
                 self.assertTrue(dashboard.start_button.isHidden())
                 self.assertIn('in attesa della prima scansione', dashboard.status.text())
-                self.assertIn('sta cercando', dashboard.map.message)
+                self.assertIn('sta cercando', dashboard.map.classic.message)
             finally:
                 window.close()
                 window.deleteLater()
@@ -345,3 +347,66 @@ class WindowTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ScenePayloadTests(unittest.TestCase):
+    def test_payload_is_plain_json(self):
+        import json
+        payload = network_map.scene_payload({'devices': HOME, 'flagged': {HOME[3]['mac']}})
+        again = json.loads(json.dumps(payload))
+        self.assertEqual(again['router']['kind'], 'Router')
+        self.assertEqual(len(again['nodes']), len(HOME) - 1)
+        self.assertEqual(sum(1 for n in again['nodes'] if n['flagged']), 1)
+        self.assertEqual(again['info']['total'], len(HOME))
+
+    def test_payload_without_router(self):
+        payload = network_map.scene_payload({'devices': HOME[1:], 'flagged': set()})
+        self.assertIsNone(payload['router'])
+
+
+@unittest.skipIf(NetworkMap is None, 'PySide6 non disponibile')
+class MapViewTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_backend_choice(self):
+        from ui.map_view import choose_backend
+        self.assertEqual(choose_backend({}, True), 'web')
+        self.assertEqual(choose_backend({'MEDUSA_MAP': 'classic'}, True), 'classic')
+        self.assertEqual(choose_backend({}, False), 'classic')
+
+    def test_forced_classic_view_keeps_working(self):
+        from ui.map_view import MapView
+        view = MapView()
+        self.addCleanup(view.close)
+        self.assertIsNone(view.web)
+        view.set_data({'devices': HOME, 'flagged': set()})
+        self.assertEqual(len(view.classic.arrangement['nodes']), len(HOME) - 1)
+        view.set_message('ciao')
+        self.assertEqual(view.classic.message, 'ciao')
+        self.assertIsNone(view.selected_device())
+
+    def test_failure_falls_back_to_classic(self):
+        from ui.map_view import MapView
+        view = MapView()
+        self.addCleanup(view.close)
+
+        class Fake(QObject):
+            device_selected = Signal(dict)
+            failed = Signal(str)
+            def set_data(self, data): pass
+            def set_message(self, text): pass
+        view.web = Fake()
+        view.web.failed.connect(view._fall_back)
+        view.set_data({'devices': HOME, 'flagged': set()})
+        view.web.failed.emit('prova')
+        self.assertIsNone(view.web)
+        self.assertEqual(view.fallback_reason, 'prova')
+        self.assertIs(view.active, view.classic)
+
+    def test_console_lines_are_parsed(self):
+        from ui.map_web import parse_event
+        self.assertEqual(parse_event('MEDUSA:select:aa:bb:cc'), ('select', 'aa:bb:cc'))
+        self.assertEqual(parse_event('MEDUSA:ready:'), ('ready', ''))
+        self.assertIsNone(parse_event('GPU stall'))
