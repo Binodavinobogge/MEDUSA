@@ -124,6 +124,24 @@ def arrange(devices: list[dict], flagged: Optional[set] = None) -> dict:
     return {"router": router, "nodes": nodes, "hidden": max(hidden, 0)}
 
 
+def scene_payload(data: dict) -> dict:
+    """Everything the 3D page needs, as plain JSON-friendly data (no sets, no database rows)."""
+    devices, flagged = data["devices"], data["flagged"]
+    arranged = arrange(devices, flagged)
+
+    def entry(device: dict) -> dict:
+        return {
+            "mac": device.get("mac"), "name": display_name(device), "kind": effective_kind(device),
+            "ip": device.get("ip"), "online": bool(device.get("online")), "estimated": is_estimated(device),
+            "vendor": device.get("vendor"), "randomized": bool(device.get("randomized")),
+        }
+
+    nodes = [{**entry(n["device"]), "flagged": n["flagged"], "angle": n["angle"], "radius": n["radius"]}
+             for n in arranged["nodes"]]
+    router = entry(arranged["router"]) if arranged["router"] else None
+    return {"info": summarize(devices, flagged), "router": router, "nodes": nodes, "hidden": arranged["hidden"]}
+
+
 def project(angle: float, radius: float, yaw: float, tilt: float) -> tuple[float, float, float]:
     """Turn a position on the ring plane into screen coordinates.
 
