@@ -72,6 +72,18 @@ def load(database: Path = DATABASE) -> Optional[dict]:
     return {"devices": devices, "flagged": flagged - {None}}
 
 
+def summarize(devices: list[dict], flagged: Optional[set] = None) -> dict:
+    """The facts written on the map: router address, network, how many devices and how many are online."""
+    router = next((d for d in devices if d.get("is_gateway")), None)
+    router_ip = router.get("ip") if router else None
+    # The archive does not keep the prefix: home networks are almost always a /24, so the
+    # label is shown as "192.168.1.x" instead of claiming a mask we do not know.
+    subnet = ".".join(router_ip.split(".")[:3]) + ".x" if router_ip else None
+    return {"router_ip": router_ip, "subnet": subnet, "total": len(devices),
+            "online": sum(1 for d in devices if d.get("online")),
+            "flagged": len({d.get("mac") for d in devices} & (flagged or set()))}
+
+
 def arrange(devices: list[dict], flagged: Optional[set] = None) -> dict:
     """Place devices around the router.
 
@@ -100,7 +112,7 @@ def arrange(devices: list[dict], flagged: Optional[set] = None) -> dict:
         start += capacity
     nodes = []
     for index, members in enumerate(rings):
-        radius = 0.7 if len(rings) == 1 else 0.55 + 0.45 * index / (len(rings) - 1)
+        radius = 0.8 if len(rings) == 1 else 0.68 + 0.32 * index / (len(rings) - 1)
         offset = -math.pi / 2 + (math.pi / max(len(members), 1)) * (index % 2)
         for position, device in enumerate(members):
             nodes.append({

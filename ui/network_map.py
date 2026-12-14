@@ -16,10 +16,10 @@ from core import network_map
 from ui import map_models
 from ui.map_models import draw_model
 
-TILT = 0.5          # 1 = seen from above, 0 = edge-on
+TILT = 0.55          # 1 = seen from above, 0 = edge-on
 LIFT = 22            # how far nodes float above their shadow on the plane, in pixels
 ISO_COS, ISO_SIN = map_models.COS, map_models.SIN
-PEDESTAL = 40.0      # half the width of a device's slab, in pixels, before perspective
+PEDESTAL = 62.0      # half the width of a device's slab, in pixels, before perspective
 SPIN = 0.0035        # radians per frame while the map turns by itself
 FRAME_MS = 33
 
@@ -41,7 +41,7 @@ class NetworkMap(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setMinimumHeight(460)
+        self.setMinimumHeight(520)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAccessibleName("Mappa dei dispositivi di rete")
@@ -65,6 +65,7 @@ class NetworkMap(QWidget):
             self.arrangement = {"router": None, "nodes": [], "hidden": 0}
         else:
             self.arrangement = network_map.arrange(data["devices"], data["flagged"])
+            self.arrangement["info"] = network_map.summarize(data["devices"], data["flagged"])
             self.message = ("" if data["devices"] else
                             "Nessun dispositivo registrato. Il collector (Detect) li cerca ogni pochi minuti.")
         macs = {self.arrangement["router"]["mac"]} if self.arrangement["router"] else set()
@@ -80,38 +81,39 @@ class NetworkMap(QWidget):
         return None
 
     # -------------------------------------------------------------- geometry
-    def _scale(self):
+    def _scales(self):
+        """Horizontal and vertical reach of the ring, each from the room it has (the map is wider than tall)."""
         w, h = self.width(), self.height()
         unit = self._unit()
-        return max(40.0, min(w / 2 - PEDESTAL * unit * 1.6, (h / 2 - 108 * unit) / TILT))
+        return (max(40.0, w / 2 - PEDESTAL * unit * 1.2), max(40.0, (h / 2 - 84 * unit) / TILT))
 
     def _unit(self):
-        """Pedestals shrink on a small map and grow a little on a big one."""
-        return max(0.55, min(1.15, self.width() / 900, self.height() / 520))
+        """Slabs shrink on a small map and grow on a big one."""
+        return max(0.5, min(1.3, self.width() / 900, self.height() / 520))
 
     def _center(self):
-        return self.width() / 2, self.height() / 2 + 18
+        return self.width() / 2, self.height() / 2 + 34
 
     def placed(self):
         """Every drawable thing with its screen position, farthest first.
 
-        Each device stands on a square slab on the ring; ``x, y`` is the middle of the
-        slab and its model, which is also the area that reacts to the mouse.
+        ``x, y`` is the point of the floor under a device's slab; the area that reacts to the
+        mouse covers the slab, its model and the name chip under it.
         """
         cx, cy = self._center()
-        rx = self._scale()
+        rx, ry = self._scales()
         count = len(self.arrangement["nodes"])
-        shrink = 1.0 if count <= 14 else max(0.6, 1 - (count - 14) / 90)
+        shrink = max(0.58, min(1.0, 1.3 - count * 0.045))
         items = []
         router = self.arrangement["router"]
         if router:
-            items.append({"device": router, "x": cx, "y": cy - 40, "depth": 0.0, "w": 110.0, "h": 120.0,
+            items.append({"device": router, "x": cx, "y": cy, "depth": 0.0, "w": 170.0, "h": 190.0,
                           "sx": 1.0, "shear": 0.0, "flagged": False, "router": True})
         for node in self.arrangement["nodes"]:
             x, y, depth = network_map.project(node["angle"], node["radius"], self.yaw, TILT)
-            scale = shrink * self._unit() * (1 + 0.18 * depth)
-            items.append({"device": node["device"], "x": cx + x * rx, "y": cy + y * rx - 13 * scale, "depth": depth,
-                          "w": PEDESTAL * 2 * scale, "h": 76 * scale, "sx": 1.0, "shear": 0.0,
+            scale = shrink * self._unit() * (1 + 0.16 * depth)
+            items.append({"device": node["device"], "x": cx + x * rx, "y": cy + y * ry, "depth": depth,
+                          "w": PEDESTAL * 2 * scale, "h": 142 * scale, "sx": 1.0, "shear": 0.0,
                           "scale": scale, "flagged": node["flagged"], "router": False})
         items.sort(key=lambda i: i["depth"])
         return items
@@ -123,9 +125,13 @@ class NetworkMap(QWidget):
         return t
 
     def device_at(self, pos):
-        """The device whose pedestal is under ``pos`` (the nearest one wins), or None."""
+        """The device whose slab, model or name chip is under ``pos`` (nearest wins), or None."""
         for item in reversed(self.placed()):
-            if abs(pos.x() - item["x"]) <= item["w"] / 2 and abs(pos.y() - item["y"]) <= item["h"] / 2:
+            top = 70 if not item["router"] else 100
+            bottom = 72 if not item["router"] else 90
+            scale = item.get("scale", 1.0)
+            if (abs(pos.x() - item["x"]) <= item["w"] / 2
+                    and -top * scale <= pos.y() - item["y"] <= bottom * scale):
                 return item["device"]
         return None
 
@@ -211,6 +217,7 @@ class NetworkMap(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.TextAntialiasing)
         self._draw_backdrop(p)
+        self._draw_header(p)
         items = self.placed()
         if not items:
             p.setPen(QColor("#9fb4c8"))
@@ -219,7 +226,6 @@ class NetworkMap(QWidget):
         cx, cy = self._center()
         center = next((i for i in items if i["router"]), None)
         nodes = [i for i in items if not i["router"]]
-        self._draw_ring(p, cx, cy)
         if center:
             for index, item in enumerate(nodes):
                 self._draw_trace(p, item, cx, cy, index)
@@ -237,7 +243,7 @@ class NetworkMap(QWidget):
                        f"+ altri {self.arrangement['hidden']} dispositivi non mostrati")
 
     def _draw_backdrop(self, p):
-        """A flat dark-blue floor with a soft light in the middle."""
+        """A dark floor with a faint isometric grid and a soft light in the middle."""
         cx, cy = self._center()
         wash = QRadialGradient(QPointF(cx, cy), min(self.width() * 0.6, self.height() * 0.95))
         wash.setColorAt(0, QColor(30, 64, 120, 90))
@@ -245,21 +251,41 @@ class NetworkMap(QWidget):
         p.setPen(Qt.NoPen)
         p.setBrush(QBrush(wash))
         p.drawRect(self.rect())
+        p.setPen(QPen(QColor(70, 160, 200, 26), 1))
+        step, reach = 64.0, max(self.width(), self.height()) * 1.2
+        ex = QPointF(ISO_COS, ISO_SIN)
+        ey = QPointF(-ISO_COS, ISO_SIN)
+        for i in range(-30, 31):
+            for along, across in ((ex, ey), (ey, ex)):
+                start = QPointF(cx + across.x() * step * i, cy + across.y() * step * i)
+                p.drawLine(QPointF(start.x() - along.x() * reach, start.y() - along.y() * reach),
+                           QPointF(start.x() + along.x() * reach, start.y() + along.y() * reach))
 
-    def _draw_ring(self, p, cx, cy):
-        """The blue ellipse that holds everything, like a floor plan seen from an angle."""
-        radius = max((n["radius"] for n in self.arrangement["nodes"]), default=0.7)
-        rx = (radius + 0.16) * self._scale()
-        p.setPen(QPen(QColor(47, 180, 240, 220), 2.0))
-        p.setBrush(Qt.NoBrush)
-        p.drawEllipse(QPointF(cx, cy), rx, rx * TILT)
+    def _draw_header(self, p):
+        """The title in the corner: which network this is and how many devices it has."""
+        info = self.arrangement.get("info") or {}
+        title = QFont("Segoe UI", 15, QFont.Bold)
+        p.setFont(title)
+        p.setPen(QColor("#f2f7ff"))
+        p.drawText(QRectF(20, 12, self.width() - 40, 26), Qt.AlignLeft | Qt.AlignVCenter, "La tua rete")
+        p.setFont(QFont("Segoe UI", 10))
+        p.setPen(QColor("#9fb4c8"))
+        parts = []
+        if info.get("router_ip"):
+            parts.append(f"Router {info['router_ip']}")
+        if info.get("subnet"):
+            parts.append(f"rete {info['subnet']}")
+        parts.append(f"{info.get('total', 0)} dispositivi")
+        parts.append(f"{info.get('online', 0)} in linea")
+        if info.get("flagged"):
+            parts.append(f"{info['flagged']} da controllare")
+        p.drawText(QRectF(20, 38, self.width() - 40, 20), Qt.AlignLeft | Qt.AlignVCenter, "  ·  ".join(parts))
 
     def _draw_trace(self, p, item, cx, cy, index):
         """A circuit-board line from the router to the device, turning along the floor's axes."""
         online = bool(item["device"].get("online"))
-        s = item["scale"]
         a = QPointF(cx, cy)
-        b = QPointF(item["x"], item["y"] + 13 * s)
+        b = QPointF(item["x"], item["y"])
         dx, dy = b.x() - a.x(), b.y() - a.y()
         along_x = (dx / ISO_COS + dy / ISO_SIN) / 2          # distance along the floor's first axis
         along_y = (dy / ISO_SIN - dx / ISO_COS) / 2          # then along the second
@@ -268,11 +294,14 @@ class NetworkMap(QWidget):
             corner = QPointF(a.x() + along_y * ey.x(), a.y() + along_y * ey.y())
         else:
             corner = QPointF(a.x() + along_x * ex.x(), a.y() + along_x * ex.y())
-        color = QColor("#ff5d6c") if item["flagged"] else QColor(47, 180, 240)
-        color.setAlpha(230 if online else 70)
-        p.setPen(QPen(color, 1.6, Qt.SolidLine if online else Qt.DotLine))
+        color = QColor("#ff7a86") if item["flagged"] else QColor("#9be564")
+        color.setAlpha(210 if online else 60)
+        p.setPen(QPen(color, 1.8, Qt.SolidLine if online else Qt.DotLine))
         p.setBrush(Qt.NoBrush)
         p.drawPolyline([a, corner, b])
+        p.setPen(Qt.NoPen)
+        p.setBrush(color)
+        p.drawEllipse(b, 3.6, 3.6)
         if online:  # a small light travelling along the line
             first = math.hypot(corner.x() - a.x(), corner.y() - a.y())
             second = math.hypot(b.x() - corner.x(), b.y() - corner.y())
@@ -282,37 +311,59 @@ class NetworkMap(QWidget):
             else:
                 u = (t - first) / second if second else 0
                 q = QPointF(corner.x() + (b.x() - corner.x()) * u, corner.y() + (b.y() - corner.y()) * u)
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor("#d8f3ff"))
-            p.drawEllipse(q, 2.6, 2.6)
-
-    def _draw_hub(self, p, item, cx, cy):
-        """The router: its modem on a larger blue slab in the middle of the ring."""
-        selected = item["device"]["mac"] == self.selected_mac
-        k, half, height = 2.0, 17, 9
-        p.save()
-        p.translate(cx, cy)
-        self._floor_marker(p, k, half + 4, selected)
-        map_models.slab(p, k, half, height, QColor("#4f86d6"))
-        map_models.face_text(p, k, "left", half, height, "Router", QColor("#06182e"), 5.6)
-        map_models.face_text(p, k, "right", half, height, item["device"].get("ip") or "", QColor("#06182e"), 5.6)
-        p.translate(0, -height * k)
-        draw_model(p, "Router", k * 1.0, color_for("Router"), self.phase)
-        p.restore()
-        font = QFont("Segoe UI", 10, QFont.DemiBold)
-        p.setFont(font)
-        p.setPen(QColor("#eef5ff"))
-        p.drawText(QRectF(cx - 90, cy + (half + 4) * k * ISO_SIN * 2 + 8, 180, 20), Qt.AlignHCenter | Qt.AlignTop,
-                   network_map.display_name(item["device"]))
+            p.setBrush(QColor("#f1ffd8"))
+            p.drawEllipse(q, 2.8, 2.8)
 
     @staticmethod
-    def _floor_marker(p, k, half, selected, color=None):
-        """The white outline on the floor around a slab."""
-        points = [map_models._pt(k, -half, -half, 0), map_models._pt(k, half, -half, 0),
-                  map_models._pt(k, half, half, 0), map_models._pt(k, -half, half, 0)]
-        p.setPen(QPen(QColor("#ffffff") if selected else (color or QColor(255, 255, 255, 190)), 2.6 if selected else 1.5))
+    def _edge(p, k, half, height, color, width=2.6):
+        """The bright line along the two front edges of a slab's top face."""
+        pts = [map_models._pt(k, half, -half, height), map_models._pt(k, half, half, height),
+               map_models._pt(k, -half, half, height)]
+        p.setPen(QPen(color, width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         p.setBrush(Qt.NoBrush)
-        p.drawPolygon(points)
+        p.drawPolyline(pts)
+
+    def _chip(self, p, x, y, width, height, name, value, accent, value_color, selected=False, online=True):
+        """A small dark label: the name on the left, a value on the right."""
+        rect = QRectF(x - width / 2, y, width, height)
+        p.setPen(QPen(QColor("#ffffff") if selected else accent, 1.6 if selected else 1.0))
+        p.setBrush(QColor(8, 20, 44, 225))
+        p.drawRoundedRect(rect, height * 0.3, height * 0.3)
+        name_font = QFont("Segoe UI", 8, QFont.DemiBold)
+        name_font.setPixelSize(max(8, int(height * 0.44)))
+        value_font = QFont("Consolas", 8, QFont.Bold)
+        value_font.setPixelSize(max(8, int(height * 0.44)))
+        p.setFont(value_font)
+        value_w = p.fontMetrics().horizontalAdvance(value) + 6
+        p.setPen(value_color)
+        p.drawText(QRectF(rect.right() - value_w - height * 0.25, rect.top(), value_w, height), Qt.AlignRight | Qt.AlignVCenter, value)
+        p.setFont(name_font)
+        p.setPen(QColor("#f2f7ff") if online else QColor("#9fb0c4"))
+        room = int(rect.width() - value_w - height * 0.75)
+        p.drawText(QRectF(rect.left() + height * 0.35, rect.top(), room, height), Qt.AlignLeft | Qt.AlignVCenter,
+                   p.fontMetrics().elidedText(name, Qt.ElideRight, room))
+
+    def _draw_hub(self, p, item, cx, cy):
+        """The router: its modem on a large slab with rings of light, in the middle of the floor."""
+        device = item["device"]
+        selected = device["mac"] == self.selected_mac
+        crowd = max(0.58, min(1.0, 1.3 - len(self.arrangement["nodes"]) * 0.045))
+        unit = max(0.6, self._unit()) * max(0.75, crowd + 0.3)
+        k, half, height = 2.1 * unit, 22, 8
+        p.save()
+        p.translate(cx, cy)
+        map_models.slab(p, k, half, height, QColor("#1f4a94"))
+        self._edge(p, k, half, height, QColor("#ffffff") if selected else QColor("#9be564"))
+        for radius, alpha in ((19, 190), (13.5, 150), (8, 120)):  # circles drawn on the slab's top
+            p.setPen(QPen(QColor(155, 229, 100, alpha), 1.4))
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(QPointF(0, -height * k), radius * k * 1.2247, radius * k * 0.7071)
+        grow = (self.phase / (2 * math.pi)) % 1
+        p.setPen(QPen(QColor(155, 229, 100, int(160 * (1 - grow))), 1.4))
+        p.drawEllipse(QPointF(0, -height * k), (8 + 12 * grow) * k * 1.2247, (8 + 12 * grow) * k * 0.7071)
+        p.translate(0, -height * k)
+        draw_model(p, "Router", k * 1.55, color_for("Router"), self.phase)
+        p.restore()
 
     def _draw_slab(self, p, item):
         device = item["device"]
@@ -323,36 +374,24 @@ class NetworkMap(QWidget):
         selected = device["mac"] == self.selected_mac
         hovered = device["mac"] == self.hover_mac
         alert = item["flagged"]
-        k, half, height = 1.5 * s, 15, 9
+        k, half, height = 2.0 * s, 18, 7
+        edge = QColor("#ff8a8a") if alert else (QColor("#9be564") if online else QColor("#6b7a90"))
+        body = QColor("#1f4a94") if online else QColor("#33455f")
         if alert:
-            tile = QColor("#e0505f")
-        elif online:
-            tile = QColor("#5fd3a4")
-        else:
-            tile = QColor("#7b8798")
-        ground = QPointF(item["x"], item["y"] + 13 * s)
+            body = QColor("#5a2a4a")
+        ground = QPointF(item["x"], item["y"])
         p.save()
-        p.setOpacity((1.0 if online else 0.55) * (0.78 + 0.22 * (item["depth"] + 1) / 2))
+        p.setOpacity((1.0 if online else 0.6) * (0.8 + 0.2 * (item["depth"] + 1) / 2))
         p.translate(ground)
-        self._floor_marker(p, k, half + 4, selected or hovered, QColor(255, 255, 255, 190))
-        map_models.slab(p, k, half, height, tile.lighter(112) if hovered else tile)
-        dark = QColor("#06182e")
-        map_models.face_text(p, k, "left", half, height, SHORT_KIND.get(kind, kind), dark, 5.4)
-        map_models.face_text(p, k, "right", half, height, "." + (device.get("ip") or "").rsplit(".", 1)[-1], dark, 5.4)
+        map_models.slab(p, k, half, height, body.lighter(115) if hovered else body)
+        self._edge(p, k, half, height, QColor("#ffffff") if selected else edge)
         p.translate(0, -height * k)
         draw_model(p, kind, k * 0.95, QColor("#ff8b95") if alert else accent, self.phase)
         p.restore()
-        if alert:
-            badge = QPointF(ground.x() + half * ISO_COS * k * 1.4, ground.y() - 40 * s)
-            p.setPen(QPen(QColor("#3a0710"), 1))
-            p.setBrush(QColor("#ff5d6c"))
-            p.drawEllipse(badge, 8 * s, 8 * s)
-            p.setPen(QColor("#ffffff"))
-            p.setFont(QFont("Segoe UI", max(6, int(9 * s)), QFont.Bold))
-            p.drawText(QRectF(badge.x() - 8 * s, badge.y() - 8 * s, 16 * s, 16 * s), Qt.AlignCenter, "!")
-        font = QFont("Segoe UI", max(6, int(9 * s)), QFont.DemiBold if selected else QFont.Normal)
-        p.setFont(font)
-        p.setPen(QColor("#eef5ff") if online else QColor("#9fb0c4"))
-        p.drawText(QRectF(ground.x() - 70, ground.y() + (half + 4) * k * ISO_SIN * 2 + 3 * s, 140, 16 * s),
-                   Qt.AlignHCenter | Qt.AlignTop,
-                   QFontMetrics(font).elidedText(network_map.display_name(device), Qt.ElideRight, 136))
+        ip = device.get("ip") or ""
+        value = ("!" if alert else "." + ip.rsplit(".", 1)[-1]) if online else "off"
+        self._chip(p, ground.x(), ground.y() + 36 * s + 5 * s, 128 * s, 26 * s,
+                   network_map.display_name(device), value,
+                   QColor("#ff8a8a") if alert else QColor(255, 255, 255, 60),
+                   QColor("#ff8a8a") if alert else (QColor("#9be564") if online else QColor("#8190a6")),
+                   selected, online)
