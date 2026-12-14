@@ -19,6 +19,7 @@ from core.network_monitor import MONITORED_PORTS
 from core.network_worker import NetworkWorker
 from core.public_ip import PublicIPLookup
 from core.connection_control import target_from_row, close_connection, process_target_from_row, terminate_process, is_admin, ADMIN_REQUIRED
+from ui.map_view import MapView
 from ui.network_map import NetworkMap
 from ui.graphics import Radar, Jellyfish, TrafficChart, StatusLamp, speed, ASSET
 
@@ -290,7 +291,7 @@ class MapSection(QWidget):
         refresh.clicked.connect(self.refresh)
         bar.addWidget(refresh)
         box.addWidget(controls)
-        self.map = NetworkMap()
+        self.map = MapView()
         self.map.device_selected.connect(self.show_detail)
         box.addWidget(self.map)
         row = QWidget()
@@ -377,14 +378,12 @@ class MapSection(QWidget):
             return
         self.map.set_data(data)
         if not running and not (data and data['devices']):
-            self.map.message = ('Detect non è in esecuzione, quindi la mappa è vuota.\n'
-                                'Premi «Avvia Detect» in alto: cerca i dispositivi della rete e li disegna qui.')
-            self.map.update()
+            self.map.set_message(('Detect non è in esecuzione, quindi la mappa è vuota.\n'
+                                'Premi «Avvia Detect» in alto: cerca i dispositivi della rete e li disegna qui.'))
             self.status.setText('Detect non in esecuzione.')
             return
         if data is None or not data['devices']:
-            self.map.message = 'Detect è attivo e sta cercando i dispositivi. La prima scansione arriva entro circa un minuto.'
-            self.map.update()
+            self.map.set_message('Detect è attivo e sta cercando i dispositivi. La prima scansione arriva entro circa un minuto.')
             self.status.setText('Detect in esecuzione · in attesa della prima scansione.')
             return
         devices = data['devices']
