@@ -8,10 +8,11 @@ import math
 import zlib
 
 from PySide6.QtCore import Qt, QPointF, QRectF, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient, QTransform
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPen, QRadialGradient, QTransform
 from PySide6.QtWidgets import QToolTip, QWidget
 
 from core import network_map
+from ui.map_models import draw_model
 
 TILT = 0.5          # 1 = seen from above, 0 = edge-on
 LIFT = 22            # how far nodes float above their shadow on the plane, in pixels
@@ -29,50 +30,6 @@ ALERT = QColor("#ffb020")
 
 def color_for(kind: str) -> QColor:
     return QColor(KIND_COLORS.get(kind, KIND_COLORS["Sconosciuto"]))
-
-
-def draw_icon(p: QPainter, kind: str, r: float, color=None) -> None:
-    """Draw a simple pictogram for ``kind`` inside a circle of radius ``r`` at the origin."""
-    u = r / 10.0
-    p.save()
-    pen = QPen(color or QColor("#f4fbf9"), max(1.6, u * 0.3), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
-    p.setPen(pen)
-    p.setBrush(Qt.NoBrush)
-    if kind == "Router":
-        p.drawRoundedRect(QRectF(-6 * u, 1 * u, 12 * u, 4.5 * u), u, u)
-        for k in (1, 2):  # signal arcs
-            p.drawArc(QRectF(-k * 2.6 * u, -k * 2.6 * u - 1.5 * u, k * 5.2 * u, k * 5.2 * u), 50 * 16, 80 * 16)
-        p.drawPoint(QPointF(-3 * u, 3.2 * u))
-    elif kind == "PC":
-        p.drawRoundedRect(QRectF(-6.5 * u, -5.5 * u, 13 * u, 8.5 * u), u, u)
-        p.drawLine(QPointF(0, 3 * u), QPointF(0, 5.5 * u))
-        p.drawLine(QPointF(-3.5 * u, 5.8 * u), QPointF(3.5 * u, 5.8 * u))
-    elif kind == "Telefono":
-        p.drawRoundedRect(QRectF(-3.4 * u, -6.5 * u, 6.8 * u, 13 * u), 1.4 * u, 1.4 * u)
-        p.drawPoint(QPointF(0, 4.6 * u))
-    elif kind == "Tablet":
-        p.drawRoundedRect(QRectF(-5.5 * u, -6.5 * u, 11 * u, 13 * u), 1.4 * u, 1.4 * u)
-        p.drawPoint(QPointF(0, 4.8 * u))
-    elif kind == "TV":
-        p.drawRoundedRect(QRectF(-7 * u, -5 * u, 14 * u, 9 * u), u, u)
-        p.drawLine(QPointF(-3.5 * u, 6 * u), QPointF(3.5 * u, 6 * u))
-        p.drawLine(QPointF(-2 * u, -5 * u), QPointF(-4 * u, -7 * u))
-        p.drawLine(QPointF(2 * u, -5 * u), QPointF(4 * u, -7 * u))
-    elif kind == "Stampante":
-        p.drawRect(QRectF(-4 * u, -6 * u, 8 * u, 4 * u))
-        p.drawRoundedRect(QRectF(-7 * u, -2 * u, 14 * u, 6 * u), u, u)
-        p.drawRect(QRectF(-4 * u, 1.5 * u, 8 * u, 5 * u))
-    elif kind == "Assistente vocale":
-        p.drawRoundedRect(QRectF(-4 * u, -6 * u, 8 * u, 12 * u), 3 * u, 3 * u)
-        p.drawEllipse(QRectF(-4 * u, -6.8 * u, 8 * u, 3.2 * u))
-    elif kind == "Dispositivo smart":
-        p.drawEllipse(QRectF(-4.5 * u, -7 * u, 9 * u, 9 * u))
-        p.drawLine(QPointF(-2 * u, 4 * u), QPointF(2 * u, 4 * u))
-        p.drawLine(QPointF(-1.2 * u, 6.2 * u), QPointF(1.2 * u, 6.2 * u))
-    else:  # unknown
-        p.setFont(QFont("Segoe UI", max(8, int(u * 1.9)), QFont.Bold))
-        p.drawText(QRectF(-r, -r, 2 * r, 2 * r), Qt.AlignCenter, "?")
-    p.restore()
 
 
 class NetworkMap(QWidget):
@@ -303,7 +260,7 @@ class NetworkMap(QWidget):
             p.drawEllipse(QPointF(a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t), 2.4, 2.4)
 
     def _draw_hub(self, p, item, cx, cy):
-        """The router: a blue shield above a ring of light, like in the reference."""
+        """The router: its modem, standing on rings of light."""
         selected = item["device"]["mac"] == self.selected_mac
         for k, (rad, color, width) in enumerate(((78, QColor(232, 241, 255, 200), 2.0),
                                                  (62, QColor(86, 214, 255, 220), 2.0),
@@ -323,21 +280,13 @@ class NetworkMap(QWidget):
         p.setPen(Qt.NoPen)
         p.setBrush(QBrush(glow))
         p.drawEllipse(top, 80, 80)
-        shield = QPainterPath()
-        shield.moveTo(top.x(), top.y() - 46)
-        shield.cubicTo(top.x() + 14, top.y() - 38, top.x() + 30, top.y() - 36, top.x() + 40, top.y() - 38)
-        shield.cubicTo(top.x() + 42, top.y() + 10, top.x() + 24, top.y() + 36, top.x(), top.y() + 50)
-        shield.cubicTo(top.x() - 24, top.y() + 36, top.x() - 42, top.y() + 10, top.x() - 40, top.y() - 38)
-        shield.cubicTo(top.x() - 30, top.y() - 36, top.x() - 14, top.y() - 38, top.x(), top.y() - 46)
-        fill = QLinearGradient(top.x() - 40, top.y() - 46, top.x() + 40, top.y() + 50)
-        fill.setColorAt(0, QColor("#7cc4ff"))
-        fill.setColorAt(1, QColor("#1f5fd0"))
-        p.setPen(QPen(QColor("#ffffff") if selected else QColor("#bfe0ff"), 2.4 if selected else 1.4))
-        p.setBrush(QBrush(fill))
-        p.drawPath(shield)
+        if selected:
+            p.setPen(QPen(QColor("#ffffff"), 2.0))
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(QPointF(cx, cy), 48, 48 * TILT)
         p.save()
-        p.translate(top.x(), top.y() - 2)
-        draw_icon(p, "Router", 26)
+        p.translate(cx, cy + 6 + 3 * math.sin(self.phase))
+        draw_model(p, "Router", 3.4, color_for("Router"), self.phase)
         p.restore()
         font = QFont("Segoe UI", 10, QFont.DemiBold)
         p.setFont(font)
@@ -390,26 +339,26 @@ class NetworkMap(QWidget):
         p.setPen(QPen(rim, 2.2 if selected else 1.0))
         p.setBrush(QBrush(top))
         p.drawEllipse(QPointF(cx, top_y), rx, ry)
-        # glow under the icon
-        bob = 3 * s * math.sin(self.phase + (zlib.crc32(device["mac"].encode()) % 10))
-        icon_y = item["y"] - 4 * s + bob
+        # soft light on the pedestal, in the colour of the kind
         light = QRadialGradient(QPointF(cx, top_y), rx)
         light.setColorAt(0, QColor(base.red(), base.green(), base.blue(), 110))
         light.setColorAt(1, QColor(base.red(), base.green(), base.blue(), 0))
         p.setPen(Qt.NoPen)
         p.setBrush(QBrush(light))
         p.drawEllipse(QPointF(cx, top_y), rx, ry)
-        # the icon floats above, in the colour of its kind
-        icon_color = QColor("#ff5d6c") if alert else base
+        # a small 3D model of the real object stands on the pedestal
         p.save()
-        p.translate(cx, icon_y)
-        draw_icon(p, kind, 20 * s, icon_color)
+        p.translate(cx, top_y - 1 * s)
+        draw_model(p, kind, 1.8 * s, QColor("#ff6b78") if alert else base, self.phase)
         p.restore()
         if alert:
-            p.setPen(QPen(QColor("#ff5d6c"), 1.6))
-            p.setBrush(Qt.NoBrush)
-            for k in (1, 2):
-                p.drawArc(QRectF(cx + 10 * s - k * 6 * s, icon_y - 34 * s - k * 6 * s, k * 12 * s, k * 12 * s), 40 * 16, 100 * 16)
+            badge = QPointF(cx + rx * 0.8, top_y - 34 * s)
+            p.setPen(QPen(QColor("#3a0710"), 1))
+            p.setBrush(QColor("#ff5d6c"))
+            p.drawEllipse(badge, 8 * s, 8 * s)
+            p.setPen(QColor("#ffffff"))
+            p.setFont(QFont("Segoe UI", max(6, int(9 * s)), QFont.Bold))
+            p.drawText(QRectF(badge.x() - 8 * s, badge.y() - 8 * s, 16 * s, 16 * s), Qt.AlignCenter, "!")
         font = QFont("Segoe UI", max(6, int(9 * s)), QFont.DemiBold if selected else QFont.Normal)
         p.setFont(font)
         p.setPen(QColor("#eef5ff") if online else QColor("#9fb0c4"))
