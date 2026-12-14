@@ -84,6 +84,24 @@ The **Mappa** tab draws the devices found by the Detect collector as a real 3D s
 
 The map only shows who is on the network, not what each device does. The device type is an estimate based on the host name and manufacturer, and the map says so. It reads the Detect archive read-only; the collector must be running to fill it. If it is not running, the map says so and shows an **Avvia Detect** button that starts it in the background (for starting at every Windows logon see `windows/README.md`).
 
+## From your phone
+
+**MEDUSA Remote** is a small read-only web page served by your PC. From your phone you see the PC (CPU, memory, disk,
+traffic, connections), the devices on your network and the latest events. It cannot close connections or stop
+processes: it only reads.
+
+1. Start it on the PC: double-click `AVVIA_REMOTE.bat` (or `python -m core.remote`). It prints an access **token**
+   and stores it in `~/.medusa/remote_token`. Keep the collector (`core.detect`) running to have devices and events.
+2. By default it listens **only on the PC itself**. To reach it from the phone, choose one way:
+   - **Away from home (recommended):** install [Tailscale](https://tailscale.com) on the PC and the phone, then run
+     `python -m core.remote --host <PC Tailscale address>`. The traffic is encrypted end to end and no port is opened
+     on your router.
+   - **Same home Wi-Fi only:** `python -m core.remote --host 0.0.0.0`, then open `http://<PC address>:8765/`.
+     On plain Wi-Fi the connection is not encrypted: do not use this on shared networks.
+3. Open the address on the phone, paste the token once, and add the page to the Home Screen if you like.
+
+Never forward the port on your router to the Internet, and never share the token.
+
 ## Get started
 
 ### Requirements
