@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1118">
+<title>MEDUSA Remote</title>
+<style>
+:root{--bg:#0b1118;--card:#131c27;--line:#223041;--text:#e8eef5;--mute:#8a9bb0;--ok:#35d0a0;--warn:#f5b84b;--bad:#ff6b6b;--acc:#4cc2ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 -apple-system,system-ui,"Segoe UI",sans-serif;padding:env(safe-area-inset-top) 14px 40px}
+h1{font-size:22px;margin:18px 0 2px}h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin:22px 4px 8px}
+.sub{color:var(--mute);font-size:13px;margin:0 0 6px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.k{color:var(--mute);font-size:12px}.v{font-size:26px;font-weight:600}
+.bar{height:6px;background:var(--line);border-radius:3px;margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}
+.row{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}.row:last-child{border:0}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;background:var(--mute)}.on{background:var(--ok)}.flag{background:var(--bad)}
+.small{font-size:13px;color:var(--mute)}.pill{align-self:flex-start;font-size:11px;padding:2px 8px;border-radius:9px;background:var(--line);color:var(--mute)}
+svg{width:100%;height:auto;display:block}
+#login{display:none;margin-top:40px}input,button{font:inherit;width:100%;padding:13px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text);margin-top:10px}
+button{background:var(--acc);color:#04202e;font-weight:600;border:0}
+#state{font-size:12px;color:var(--mute)}.err{color:var(--bad)}
+</style>
+</head>
+<body>
+<h1>🪼 MEDUSA</h1>
+<p class="sub"><span id="host">—</span> · <span id="state">connessione…</span></p>
+
+<div id="login" class="card">
+  <b>Accesso</b>
+  <p class="small">Incolla il token mostrato da MEDUSA Remote sul PC. Resta salvato solo su questo telefono.</p>
+  <input id="token" type="password" autocomplete="off" placeholder="Token">
+  <button id="go">Entra</button>
+  <p id="loginerr" class="small err"></p>
+</div>
+
+<div id="app" hidden>
+  <h2>Il PC</h2>
+  <div class="grid">
+    <div class="card"><div class="k">Processore</div><div class="v" id="cpu">—</div><div class="bar"><i id="cpub"></i></div></div>
+    <div class="card"><div class="k">Memoria</div><div class="v" id="mem">—</div><div class="bar"><i id="memb"></i></div></div>
+    <div class="card"><div class="k">Disco</div><div class="v" id="disk">—</div><div class="bar"><i id="diskb"></i></div></div>
+    <div class="card"><div class="k">Acceso da</div><div class="v" id="up">—</div></div>
+    <div class="card"><div class="k">Scarico</div><div class="v" id="down">—</div></div>
+    <div class="card"><div class="k">Invio</div><div class="v" id="upl">—</div></div>
+    <div class="card"><div class="k">Connessioni attive</div><div class="v" id="est">—</div></div>
+    <div class="card"><div class="k">Porte in ascolto</div><div class="v" id="lis">—</div></div>
+  </div>
+
+  <h2>La rete</h2>
+  <div class="card"><svg id="map" viewBox="-100 -100 200 200"></svg><p class="small" id="mapinfo"></p></div>
+  <div class="card" style="margin-top:10px" id="devices"></div>
+
+  <h2>Eventi recenti</h2>
+  <div class="card" id="events"></div>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let token = localStorage.getItem("medusaToken") || "";
+let timer = null;
+
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function rate(b) { const u = ["B/s","KB/s","MB/s","GB/s"]; let i = 0; while (b >= 1024 && i < 3) { b /= 1024; i++; } return b.toFixed(i ? 1 : 0) + " " + u[i]; }
+function span(s) { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? d + "g " + h + "h" : h ? h + "h " + m + "m" : m + " min"; }
+function pct(id, bar, v) { $(id).textContent = Math.round(v) + "%"; const b = $(bar); b.style.width = v + "%"; b.style.background = v > 90 ? "var(--bad)" : v > 75 ? "var(--warn)" : "var(--ok)"; }
+
+async function get(path) {
+  const r = await fetch(path, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
+  if (r.status === 401) throw new Error("auth");
+  if (!r.ok) throw new Error("http " + r.status);
+  return r.json();
+}
+
+function drawMap(d) {
+  const svg = $("map"); svg.replaceChildren();
+  const NS = "http://www.w3.org/2000/svg";
+  const mk = (t, a) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); return e; };
+  if (!d.available) { $("mapinfo").textContent = "Nessuna scansione della rete ancora disponibile sul PC."; return; }
+  [0.68, 0.84, 1].forEach(r => svg.append(mk("circle", { cx: 0, cy: 0, r: r * 88, fill: "none", stroke: "#223041", "stroke-width": 0.5 })));
+  d.nodes.forEach(n => {
+    const x = Math.cos(n.angle) * n.radius * 88, y = Math.sin(n.angle) * n.radius * 88;
+    svg.append(mk("line", { x1: 0, y1: 0, x2: x, y2: y, stroke: "#223041", "stroke-width": 0.4 }));
+    const c = n.flagged ? "#ff6b6b" : n.online ? "#35d0a0" : "#5b6b7f";
+    svg.append(mk("circle", { cx: x, cy: y, r: n.flagged ? 4.2 : 3.2, fill: c }));
+  });
+  svg.append(mk("circle", { cx: 0, cy: 0, r: 7, fill: "#4cc2ff" }));
+  const i = d.info;
+  $("mapinfo").textContent = (i.router_ip ? "Router " + i.router_ip + " · " : "") + i.online + " online su " + i.total +
+    (i.flagged ? " · " + i.flagged + " nuovo/i" : "");
+}
+
+function drawDevices(d) {
+  const box = $("devices"); box.replaceChildren();
+  if (!d.available) return;
+  const list = (d.router ? [{ ...d.router, router: true }] : []).concat(d.nodes);
+  list.forEach(n => {
+    const row = el("div", "row"), left = el("div");
+    const name = el("div"); name.append(el("span", "dot " + (n.flagged ? "flag" : n.online ? "on" : "")), document.createTextNode(n.name));
+    left.append(name, el("div", "small", [n.kind + (n.estimated ? " (stima)" : ""), n.ip].filter(Boolean).join(" · ")));
+    row.append(left, el("span", "pill", n.flagged ? "nuovo" : n.online ? "online" : "offline"));
+    box.append(row);
+  });
+  if (d.hidden) box.append(el("p", "small", "+ " + d.hidden + " altri non mostrati"));
+}
+
+function drawEvents(d) {
+  const box = $("events"); box.replaceChildren();
+  if (!d.available || !d.events.length) { box.append(el("p", "small", "Nessun evento registrato.")); return; }
+  d.events.forEach(e => {
+    const row = el("div", "row"), left = el("div");
+    left.append(el("div", "", e.event || ""), el("div", "small", [e.time, e.detail].filter(Boolean).join(" · ")));
+    row.append(left); box.append(row);
+  });
+}
+
+async function refresh() {
+  try {
+    const [s, dv, ev] = await Promise.all([get("/api/status"), get("/api/devices"), get("/api/events")]);
+    $("login").style.display = "none"; $("app").hidden = false;
+    $("host").textContent = s.host;
+    $("state").textContent = "aggiornato " + new Date(s.at * 1000).toLocaleTimeString();
+    $("state").classList.remove("err");
+    pct("cpu", "cpub", s.cpu); pct("mem", "memb", s.memory); pct("disk", "diskb", s.disk);
+    $("up").textContent = span(s.uptime); $("down").textContent = rate(s.speed.down); $("upl").textContent = rate(s.speed.up);
+    $("est").textContent = s.established ?? "n/d"; $("lis").textContent = s.listening ?? "n/d";
+    drawMap(dv); drawDevices(dv); drawEvents(ev);
+  } catch (e) {
+    if (e.message === "auth") { stop(); showLogin(token ? "Token non valido." : ""); }
+    else { $("state").textContent = "PC non raggiungibile"; $("state").classList.add("err"); }
+  }
+}
+function stop() { clearInterval(timer); timer = null; }
+function showLogin(msg) { $("app").hidden = true; $("login").style.display = "block"; $("loginerr").textContent = msg || ""; localStorage.removeItem("medusaToken"); }
+function start() { refresh(); timer = setInterval(refresh, 5000); }
+
+$("go").onclick = () => { token = $("token").value.trim(); if (!token) return; localStorage.setItem("medusaToken", token); $("token").value = ""; stop(); start(); };
+if (token) start(); else showLogin("");
+document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); else if (token && !timer) start(); });
+</script>
+</body>
+</html>
