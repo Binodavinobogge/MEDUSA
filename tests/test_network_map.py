@@ -186,17 +186,30 @@ class MapWidgetTests(unittest.TestCase):
         self.assertNotIn('(stima)', NetworkMap.describe(HOME[0]))
         self.assertIn('casuale', NetworkMap.describe(device(7, randomized=True)))
 
-    def test_every_kind_has_an_icon(self):
-        from PySide6.QtGui import QImage, QPainter
+    def test_every_kind_has_a_3d_model(self):
+        from PySide6.QtGui import QColor, QImage, QPainter
+        from ui.map_models import MODELS, draw_model
+        self.assertEqual(set(MODELS), set(lan_devices.DEVICE_KINDS))
         for kind in lan_devices.DEVICE_KINDS:
-            image = QImage(60, 60, QImage.Format_ARGB32)
+            image = QImage(120, 120, QImage.Format_ARGB32)
             image.fill(0)
             painter = QPainter(image)
-            painter.translate(30, 30)
-            from ui.network_map import draw_icon
-            draw_icon(painter, kind, 20)
+            painter.translate(60, 90)
+            draw_model(painter, kind, 2.0, QColor('#5cc8ff'), 0.5)
             painter.end()
-            self.assertTrue(any(image.pixelColor(x, y).alpha() for x in range(60) for y in range(60)), kind)
+            lit = sum(1 for x in range(120) for y in range(120) if image.pixelColor(x, y).alpha())
+            self.assertGreater(lit, 150, kind)
+
+    def test_unknown_kind_falls_back_to_a_model(self):
+        from PySide6.QtGui import QColor, QImage, QPainter
+        from ui.map_models import draw_model
+        image = QImage(80, 80, QImage.Format_ARGB32)
+        image.fill(0)
+        painter = QPainter(image)
+        painter.translate(40, 60)
+        draw_model(painter, 'Frigorifero', 2.0, QColor('#5cc8ff'))
+        painter.end()
+        self.assertTrue(any(image.pixelColor(x, y).alpha() for x in range(80) for y in range(80)))
 
 
 @unittest.skipIf(NetworkMap is None, 'PySide6 non disponibile')
