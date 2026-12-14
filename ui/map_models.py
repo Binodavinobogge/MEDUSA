@@ -8,7 +8,7 @@ antennas, a monitor on a stand, a phone, a TV on two feet, and so on.
 import math
 
 from PySide6.QtCore import Qt, QPointF, QRectF
-from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPen, QRadialGradient
+from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPen, QRadialGradient, QTransform
 
 COS = math.cos(math.radians(30))
 SIN = 0.5
@@ -38,6 +38,36 @@ def box(p, k, x, y, z, w, d, h, color: QColor, edge=None):
     _polygon(p, right, color.darker(150), edge)
     _polygon(p, top, color.lighter(125), edge)
     return {"x1": x1, "y1": y1, "z1": z1}
+
+
+def slab(p, k, half, height, color: QColor, edge=None):
+    """A square tile centred on the origin, ``2 * half`` wide, standing ``height`` units tall."""
+    return box(p, k, -half, -half, 0, 2 * half, 2 * half, height, color, edge)
+
+
+def face_text(p, k, face, half, height, text, color, size=5.0, align=Qt.AlignLeft):
+    """Write ``text`` on the left or right face of a slab made with ``slab``.
+
+    The text is sheared to lie flat on the face, so it reads like lettering on the object.
+    ``face`` is "left" or "right"; ``size`` is the text height in model units.
+    """
+    p.save()
+    if face == "left":      # plane y = half; reading direction goes right-down
+        origin = _pt(k, -half, half, height)
+        transform = (COS, SIN)
+    else:                   # plane x = half; reading direction goes right-up
+        origin = _pt(k, half, half, height)
+        transform = (COS, -SIN)
+    p.translate(origin)
+    p.setTransform(QTransform(transform[0], transform[1], 0, 1, 0, 0) * p.transform())
+    font = QFont("Segoe UI", 8, QFont.DemiBold)
+    font.setPixelSize(max(5, int(size * k)))
+    p.setFont(font)
+    p.setPen(color)
+    width = 2 * half * k * 0.92
+    p.drawText(QRectF(2 * half * k * 0.04, 0.08 * height * k, width, height * k * 0.84), align | Qt.AlignVCenter,
+               p.fontMetrics().elidedText(text, Qt.ElideRight, int(width)))
+    p.restore()
 
 
 def screen(p, k, x0, x1, y, z0, z1, accent: QColor, glow=0.0):
