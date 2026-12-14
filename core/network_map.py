@@ -15,7 +15,7 @@ from core import lan_devices
 
 DATABASE = Path.home() / ".medusa" / "detect.sqlite3"
 MAX_NODES = 96  # beyond this the map would be unreadable; the rest is counted, not drawn
-RING_CAPACITY = (6, 10, 16, 22, 28, 34)
+RING_CAPACITY = (5, 9, 14, 20, 26, 32)
 
 # Order of the groups around the router: devices of one kind sit next to each other.
 KIND_ORDER = ("PC", "Telefono", "Tablet", "TV", "Assistente vocale",
