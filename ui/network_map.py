@@ -103,7 +103,7 @@ class NetworkMap(QWidget):
         cx, cy = self._center()
         rx, ry = self._scales()
         count = len(self.arrangement["nodes"])
-        shrink = max(0.58, min(1.0, 1.3 - count * 0.045))
+        shrink = max(0.56, min(1.0, 1.4 - count * 0.06))
         items = []
         router = self.arrangement["router"]
         if router:
@@ -347,7 +347,7 @@ class NetworkMap(QWidget):
         """The router: its modem on a large slab with rings of light, in the middle of the floor."""
         device = item["device"]
         selected = device["mac"] == self.selected_mac
-        crowd = max(0.58, min(1.0, 1.3 - len(self.arrangement["nodes"]) * 0.045))
+        crowd = max(0.56, min(1.0, 1.4 - len(self.arrangement["nodes"]) * 0.06))
         unit = max(0.6, self._unit()) * max(0.75, crowd + 0.3)
         k, half, height = 2.1 * unit, 22, 8
         p.save()
@@ -390,7 +390,7 @@ class NetworkMap(QWidget):
         p.restore()
         ip = device.get("ip") or ""
         value = ("!" if alert else "." + ip.rsplit(".", 1)[-1]) if online else "off"
-        self._chip(p, ground.x(), ground.y() + 36 * s + 5 * s, 128 * s, 26 * s,
+        self._chip(p, ground.x(), ground.y() + 36 * s + 5 * s, 124 * s, 26 * s,
                    network_map.display_name(device), value,
                    QColor("#ff8a8a") if alert else QColor(255, 255, 255, 60),
                    QColor("#ff8a8a") if alert else (QColor("#9be564") if online else QColor("#8190a6")),
