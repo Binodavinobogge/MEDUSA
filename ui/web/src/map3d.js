@@ -41,7 +41,7 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.55;
 
-const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+const camera = new THREE.PerspectiveCamera(20, 1, 0.1, 100);
 
 // -------------------------------------------------------------------- lights
 scene.add(new THREE.HemisphereLight(0x8fb4ff, 0x05070d, 0.35));
@@ -378,8 +378,8 @@ function updateHud() {
 }
 
 // ------------------------------------------------------------------- camera
-const cam = { yaw: 0.6, pitch: 0.62, dist: 19, focus: new THREE.Vector3(0, 0.6, 0),
-  tyaw: 0.6, tpitch: 0.62, tdist: 19, tfocus: new THREE.Vector3(0, 0.6, 0), parX: 0, parY: 0, tparX: 0, tparY: 0, idle: 0 };
+const cam = { yaw: 0.0, pitch: 0.95, dist: 19, focus: new THREE.Vector3(0, 0.6, 0),
+  tyaw: 0.0, tpitch: 0.95, tdist: 19, tfocus: new THREE.Vector3(0, 0.6, 0), parX: 0, parY: 0, tparX: 0, tparY: 0, idle: 0 };
 
 function frame() {
   // keep the whole ring in view whatever the window shape is
@@ -387,7 +387,7 @@ function frame() {
   const need = RING * 1.55;
   const vFov = THREE.MathUtils.degToRad(camera.fov);
   const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
-  return Math.max(need / Math.tan(vFov / 2) * 0.62, need / Math.tan(hFov / 2) * 0.72);
+  return Math.max(need / Math.tan(vFov / 2) * 0.74, need / Math.tan(hFov / 2) * 0.7);
 }
 
 function resize() {
@@ -423,7 +423,7 @@ renderer.domElement.addEventListener("pointermove", (e) => {
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
     if (drag.moved) {
-      cam.tyaw -= dx * 0.006; cam.tpitch = THREE.MathUtils.clamp(cam.tpitch + dy * 0.004, 0.25, 1.15);
+      cam.tyaw -= dx * 0.006; cam.tpitch = THREE.MathUtils.clamp(cam.tpitch + dy * 0.004, 0.45, 1.3);
       drag.x = e.clientX; drag.y = e.clientY;
     }
     return;
@@ -473,11 +473,11 @@ function animate(now) {
   requestAnimationFrame(animate);
   const t = (now - startedAt) / 1000;
   // idle drift, parallax and easing of the camera
-  if (!reduceMotion && !drag && now - cam.idle > 4000 && !selectedMac) cam.tyaw += 0.0011;
+  if (!reduceMotion && !drag && now - cam.idle > 4000 && !selectedMac) cam.tyaw += 0;
   cam.yaw += (cam.tyaw - cam.yaw) * 0.08; cam.pitch += (cam.tpitch - cam.pitch) * 0.08;
   cam.dist += (cam.tdist - cam.dist) * 0.07; cam.focus.lerp(cam.tfocus, 0.07);
   cam.parX += (cam.tparX - cam.parX) * 0.05; cam.parY += (cam.tparY - cam.parY) * 0.05;
-  const yaw = cam.yaw + (reduceMotion ? 0 : cam.parX * 0.18), pitch = cam.pitch - (reduceMotion ? 0 : cam.parY * 0.1);
+  const yaw = cam.yaw + (reduceMotion ? 0 : cam.parX * 0.05), pitch = cam.pitch - (reduceMotion ? 0 : cam.parY * 0.03);
   camera.position.set(
     cam.focus.x + Math.sin(yaw) * Math.cos(pitch) * cam.dist,
     cam.focus.y + Math.sin(pitch) * cam.dist,
