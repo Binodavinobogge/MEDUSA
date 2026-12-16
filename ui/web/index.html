@@ -5,13 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mappa della rete</title>
 <style>
-  :root { color-scheme: dark; --ink: #f5f7fa; --ink2: rgba(245,247,250,.62); --glass: rgba(18,26,46,.55); --edge: rgba(255,255,255,.13); }
+  :root { color-scheme: dark; --ink: #e6edf3; --ink2: #8b96a3; --panel: #11161c; --line: #2d3641; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; }
   body {
-    background: radial-gradient(120% 90% at 50% 42%, #14264f 0%, #08102a 52%, #03060f 100%);
-    color: var(--ink);
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+    background: #0f1318; color: var(--ink);
+    font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
   #stage { position: absolute; inset: 0; }
@@ -20,32 +19,29 @@
   #labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
   .tag {
     position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 7px; white-space: nowrap;
-    padding: 5px 11px 5px 9px; border-radius: 999px; font-size: 12.5px; line-height: 1.2; font-weight: 600; letter-spacing: -0.005em;
-    background: var(--glass); border: 1px solid var(--edge);
-    -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5);
-    box-shadow: 0 6px 22px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08);
-    transition: background .25s ease, border-color .25s ease;
+    padding: 3px 8px 3px 7px; border-radius: 3px; font-size: 12px; line-height: 1.3; font-weight: 600;
+    background: var(--panel); border: 1px solid var(--line);
   }
-  .tag .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; box-shadow: 0 0 8px currentColor; }
-  .tag .meta { display: none; font-weight: 500; color: var(--ink2); }
+  .tag .dot { width: 7px; height: 7px; border-radius: 1px; flex: none; }
+  .tag .meta { display: none; font-weight: 400; color: var(--ink2); font-variant-numeric: tabular-nums; }
   .tag.hover .meta, .tag.selected .meta, .tag.hubtag .meta { display: inline; }
-  .tag.selected { background: rgba(255,255,255,.2); border-color: rgba(255,255,255,.5); }
-  .tag.flagged { border-color: rgba(255,69,58,.6); }
+  .tag.selected { border-color: #4da3ff; }
+  .tag.flagged { border-color: #f85149; }
   .tag.offline .name { color: var(--ink2); }
-  #hud { position: absolute; left: 28px; top: 22px; pointer-events: none; }
-  #title { margin: 0; font-size: 30px; line-height: 1.1; font-weight: 650; letter-spacing: -0.025em; }
-  #subtitle { margin-top: 6px; font-size: 13px; color: var(--ink2); letter-spacing: -0.003em; }
-  #legend { position: absolute; right: 26px; top: 26px; display: flex; gap: 16px; font-size: 12px; color: var(--ink2); pointer-events: none; }
-  #legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+  #hud { position: absolute; left: 22px; top: 18px; pointer-events: none; }
+  #title { margin: 0; font-size: 15px; line-height: 1.2; font-weight: 600; letter-spacing: .02em; }
+  #subtitle { margin-top: 4px; font-size: 12px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+  #legend { position: absolute; right: 22px; top: 20px; display: flex; gap: 16px; font-size: 12px; color: var(--ink2); pointer-events: none; }
+  #legend i { display: inline-block; width: 8px; height: 8px; border-radius: 1px; margin-right: 6px; }
   #empty { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center;
-    padding: 0 12%; font-size: 17px; line-height: 1.5; color: var(--ink2); pointer-events: none; white-space: pre-line; }
+    padding: 0 12%; font-size: 15px; line-height: 1.5; color: var(--ink2); pointer-events: none; white-space: pre-line; }
 </style>
 </head>
 <body>
 <div id="stage"></div>
 <div id="labels"></div>
 <div id="hud"><h1 id="title">La tua rete</h1><div id="subtitle"></div></div>
-<div id="legend"><span><i style="background:#30d158"></i>In linea</span><span><i style="background:#8e8e93"></i>Non visto</span><span><i style="background:#ff453a"></i>Da controllare</span></div>
+<div id="legend"><span><i style="background:#3fb950"></i>In linea</span><span><i style="background:#6e7681"></i>Non visto</span><span><i style="background:#f85149"></i>Da controllare</span></div>
 <div id="empty"></div>
 <script src="map3d.bundle.js"></script>
 </body>
