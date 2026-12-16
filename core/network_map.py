@@ -134,6 +134,7 @@ def scene_payload(data: dict) -> dict:
             "mac": device.get("mac"), "name": display_name(device), "kind": effective_kind(device),
             "ip": device.get("ip"), "online": bool(device.get("online")), "estimated": is_estimated(device),
             "vendor": device.get("vendor"), "randomized": bool(device.get("randomized")),
+            "first_seen": device.get("first_seen"), "last_seen": device.get("last_seen"),
         }
 
     nodes = [{**entry(n["device"]), "flagged": n["flagged"], "angle": n["angle"], "radius": n["radius"]}
