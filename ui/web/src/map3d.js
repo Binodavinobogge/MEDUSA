@@ -1,4 +1,8 @@
-// MEDUSA network map: a clean, light 3D scene made with three.js, plus a column of cards.
+// MEDUSA network map: a dark, holographic 3D scene made with three.js, plus a column of cards.
+//
+// Devices are glass tiles with a glowing line icon, laid out in rows below the router on a dark
+// platform. Floating glass panels above show the real numbers of the network. A bloom pass makes
+// only the neon parts glow (their colours are pushed above 1.0); text and glass stay sharp.
 //
 // The page is driven from Python through `window.MedusaMap`:
 //   MedusaMap.setScene(payload)   payload: {info, router, nodes: [{mac, name, kind, ip, ...}]}
@@ -6,165 +10,213 @@
 //   MedusaMap.select(mac)         select a device from outside ("" clears)
 // Events go back to Python as console lines that start with "MEDUSA:" (see ui/map_web.py).
 import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 
-const GREEN = 0x3ddc84, GREY = 0x7d8a90, CORAL = 0xff7a66;
+const ONLINE = 0x3dffa2, OFFLINE = 0x5f7186, FLAGGED = 0xff4d8d, CYAN = 0x38e1ff;
 const KIND_COLOR = {
-  Router: 0x3ddc84, PC: 0x4a8cff, Telefono: 0x8d6bff, Tablet: 0xd96bd0, TV: 0xff9b3d,
-  Stampante: 0x3dbf8f, "Assistente vocale": 0x35c7d9, "Dispositivo smart": 0xf2c230, Sconosciuto: 0x9aa5a0,
+  Router: 0x38e1ff, PC: 0x4da8ff, Telefono: 0xa77bff, Tablet: 0xff6bd5, TV: 0xffb23d,
+  Stampante: 0x3dffa2, "Assistente vocale": 0x38e1ff, "Dispositivo smart": 0xffe14d, Sconosciuto: 0x8aa0bd,
 };
 const KIND_ORDER = ["PC", "Telefono", "Tablet", "TV", "Stampante", "Assistente vocale", "Dispositivo smart", "Sconosciuto"];
-const SPACING_X = 3.0, SPACING_Z = 3.0, HUB_GAP = 3.7;
-const PITCH = 0.74, YAW = 0.5;
+const SPACING_X = 3.2, SPACING_Z = 3.0, HUB_GAP = 3.7;
+const PITCH = 0.62, YAW = 0.62;
 const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const emit = (kind, value = "") => console.log(`MEDUSA:${kind}:${value}`);
 const hex = (n) => "#" + n.toString(16).padStart(6, "0");
+const glow = (color, k) => new THREE.Color(color).multiplyScalar(k);   // above 1.0 = picked up by the bloom
 
 // ------------------------------------------------------------------ renderer
 const stage = document.getElementById("stage");
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
 } catch (error) {
   emit("nowebgl", String(error));
   throw error;
 }
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.setClearColor(0x04070d, 1);
 stage.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.OrthographicCamera(-10, 10, 10, -10, -80, 80);
+scene.fog = new THREE.Fog(0x04070d, 40, 75);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.35;
+const camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 1, 100);   // tight depth range: no z-fighting
 
-// -------------------------------------------------------------------- lights
-scene.add(new THREE.HemisphereLight(0xffffff, 0xcfe0c4, 1.75));
-const sun = new THREE.DirectionalLight(0xffffff, 1.9);
-sun.position.set(-8, 14, 6);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 50 });
-sun.shadow.radius = 5; sun.shadow.bias = -0.0004;
-scene.add(sun);
-
-// ----------------------------------------------------------------- materials
-const paint = {};
-function std(color, roughness = 0.62) { return (paint[color + ":" + roughness] ||= new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.02 })); }
-const WHITE = 0xfdfdfb, SOFT = 0xe9eee6, DARK = 0x59646d, DARKER = 0x252d34;
-
-function solid(geometry, color, cast = true) {
-  const mesh = new THREE.Mesh(geometry, typeof color === "number" ? std(color) : color);
-  mesh.castShadow = cast; mesh.receiveShadow = true;
-  return mesh;
-}
-const box = (w, h, d, color) => solid(new THREE.BoxGeometry(w, h, d), color);
-const cyl = (rt, rb, h, color, seg = 40) => solid(new THREE.CylinderGeometry(rt, rb, h, seg), color);
-const at = (obj, x, y, z) => { obj.position.set(x, y, z); return obj; };
-function screenOf(w, h, accent) {
-  const c = new THREE.Color(0x1c2830).lerp(new THREE.Color(accent), 0.38);
-  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: c }));
+let composer = null, bloom = null;
+try {
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.85, 0.55, 1.0);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+} catch (error) {
+  composer = null;   // no bloom: the scene still draws, just without the glow
 }
 
-// ------------------------------------------------------------------- models
-// Each builder returns a Group standing on y = 0 and about one unit wide.
-const MODELS = {
-  PC(a) {
-    const g = new THREE.Group();
-    g.add(at(cyl(0.2, 0.22, 0.03, DARK), 0, 0.015, 0));
-    g.add(at(box(0.08, 0.3, 0.05, DARK), 0, 0.18, -0.02));
-    g.add(at(box(1.0, 0.62, 0.05, WHITE), 0, 0.62, 0));
-    g.add(at(screenOf(0.92, 0.54, a), 0, 0.62, 0.0265));
-    g.add(at(box(0.62, 0.02, 0.2, SOFT), 0, 0.01, 0.42));
-    return g;
-  },
-  Telefono(a) {
-    const g = new THREE.Group();
-    const body = at(box(0.34, 0.7, 0.05, WHITE), 0, 0.43, 0); g.add(body);
-    body.add(at(screenOf(0.3, 0.64, a), 0, 0, 0.0265));
-    g.add(at(box(0.34, 0.03, 0.22, SOFT), 0, 0.015, -0.02));
-    g.rotation.x = -0.14;
-    return g;
-  },
-  Tablet(a) {
-    const g = new THREE.Group();
-    const body = at(box(0.82, 0.58, 0.04, WHITE), 0, 0.36, 0); g.add(body);
-    body.add(at(screenOf(0.76, 0.52, a), 0, 0, 0.0215));
-    g.add(at(box(0.5, 0.03, 0.2, SOFT), 0, 0.015, -0.02));
-    g.rotation.x = -0.2;
-    return g;
-  },
-  TV(a) {
-    const g = new THREE.Group();
-    const panel = at(box(1.5, 0.84, 0.05, DARKER), 0, 0.62, 0); g.add(panel);
-    panel.add(at(screenOf(1.44, 0.78, a), 0, 0, 0.0265));
-    for (const x of [-0.5, 0.5]) g.add(at(box(0.1, 0.2, 0.2, DARK), x, 0.1, -0.02));
-    return g;
-  },
-  Stampante(a) {
-    const g = new THREE.Group();
-    g.add(at(box(1.0, 0.34, 0.66, WHITE), 0, 0.17, 0));
-    g.add(at(box(0.7, 0.03, 0.3, SOFT), 0, 0.36, -0.1));
-    g.add(at(box(0.56, 0.012, 0.3, 0xffffff), 0, 0.2, 0.42));
-    g.add(at(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.02, 0.02), new THREE.MeshBasicMaterial({ color: a })), 0.38, 0.35, 0.335));
-    return g;
-  },
-  "Assistente vocale"(a) {
-    const g = new THREE.Group();
-    g.add(at(cyl(0.3, 0.32, 0.56, 0x6b7780), 0, 0.28, 0));
-    g.add(at(cyl(0.3, 0.3, 0.03, WHITE), 0, 0.575, 0));
-    g.add(at(new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.014, 8, 64).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: a })), 0, 0.595, 0));
-    return g;
-  },
-  "Dispositivo smart"() {
-    const g = new THREE.Group();
-    g.add(at(cyl(0.13, 0.16, 0.22, DARK), 0, 0.11, 0));
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.27, 32, 24), std(0xfff3c4, 0.3));
-    bulb.castShadow = true;
-    g.add(at(bulb, 0, 0.45, 0));
-    return g;
-  },
-  Sconosciuto() {
-    const g = new THREE.Group();
-    const c = document.createElement("canvas"); c.width = c.height = 128;
-    const x = c.getContext("2d"); x.fillStyle = "#fdfdfb"; x.fillRect(0, 0, 128, 128);
-    x.fillStyle = "#59646d"; x.font = "bold 84px Segoe UI, system-ui, sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText("?", 64, 70);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-    const cube = solid(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 }));
-    cube.position.y = 0.25; cube.rotation.y = 0.5; g.add(cube);
-    return g;
-  },
-  Router() {
-    const g = new THREE.Group();
-    g.add(at(box(1.7, 0.28, 1.05, WHITE), 0, 0.14, 0));
-    g.add(at(solid(new THREE.BoxGeometry(1.2, 0.05, 0.01), DARKER, false), 0, 0.15, 0.5275));
-    [0x3ddc84, 0x3ddc84, 0x3ddc84, 0xf2c230].forEach((c, i) => {
-      const led = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, 0.01), new THREE.MeshBasicMaterial({ color: c }));
-      led.position.set(-0.3 + i * 0.2, 0.15, 0.535); led.userData.blink = i; g.add(led);
-    });
-    for (const x of [-0.62, 0.62]) g.add(at(box(0.07, 0.85, 0.07, DARK), x, 0.7, -0.4));
-    return g;
-  },
+scene.add(new THREE.HemisphereLight(0x9fc8ff, 0x05070d, 0.5));
+const key = new THREE.DirectionalLight(0xffffff, 1.1);
+key.position.set(-6, 12, 8);
+scene.add(key);
+
+// ---------------------------------------------------------------- textures
+function canvasTexture(w, h, draw) {
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  draw(c.getContext("2d"), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+const radial = canvasTexture(128, 128, (g, w) => {
+  const r = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+  r.addColorStop(0, "rgba(255,255,255,0.85)"); r.addColorStop(0.4, "rgba(255,255,255,0.25)"); r.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = r; g.fillRect(0, 0, w, w);
+});
+
+function rrect(g, x, y, w, h, r) {
+  g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+// Line icons, white on transparent; the material tints them with the kind colour.
+const ICONS = {
+  PC(g) { rrect(g, 46, 56, 164, 108, 10); g.stroke(); g.beginPath(); g.moveTo(128, 164); g.lineTo(128, 196); g.moveTo(88, 200); g.lineTo(168, 200); g.stroke(); },
+  Telefono(g) { rrect(g, 88, 36, 80, 184, 16); g.stroke(); g.beginPath(); g.arc(128, 198, 6, 0, 7); g.fill(); },
+  Tablet(g) { rrect(g, 50, 60, 156, 136, 14); g.stroke(); g.beginPath(); g.arc(128, 180, 5, 0, 7); g.fill(); },
+  TV(g) { rrect(g, 30, 58, 196, 120, 8); g.stroke(); g.beginPath(); g.moveTo(84, 178); g.lineTo(70, 206); g.moveTo(172, 178); g.lineTo(186, 206); g.stroke(); },
+  Stampante(g) { rrect(g, 44, 100, 168, 76, 10); g.stroke(); g.strokeRect(80, 52, 96, 48); g.strokeRect(80, 150, 96, 56); },
+  "Assistente vocale"(g) { g.beginPath(); g.arc(128, 128, 30, 0, 7); g.stroke(); [56, 82].forEach((r) => { g.beginPath(); g.arc(128, 128, r, -0.7, 0.7); g.stroke(); g.beginPath(); g.arc(128, 128, r, Math.PI - 0.7, Math.PI + 0.7); g.stroke(); }); },
+  "Dispositivo smart"(g) { g.beginPath(); g.arc(128, 104, 54, 0.75, Math.PI * 2 + 0.4 - 0.75 + 0.35); g.stroke(); g.beginPath(); g.moveTo(104, 164); g.lineTo(152, 164); g.moveTo(108, 186); g.lineTo(148, 186); g.stroke(); },
+  Sconosciuto(g) { g.font = "bold 150px Segoe UI, system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("?", 128, 138); },
+  Router(g) { rrect(g, 40, 136, 176, 60, 12); g.stroke(); g.beginPath(); g.moveTo(80, 136); g.lineTo(70, 96); g.moveTo(176, 136); g.lineTo(186, 96); g.stroke();
+    [34, 62].forEach((r) => { g.beginPath(); g.arc(128, 112, r, Math.PI * 1.2, Math.PI * 1.8); g.stroke(); }); [96, 128, 160].forEach((x) => { g.beginPath(); g.arc(x, 166, 6, 0, 7); g.fill(); }); },
 };
-
-// -------------------------------------------------------------------- ground
-// A light tile on a green lawn, a few simple trees, soft shadows: the same calm look as OMEN.
-const ground = new THREE.Group(); scene.add(ground);
-const catcher = new THREE.Mesh(new THREE.PlaneGeometry(120, 120).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.2 }));
-catcher.receiveShadow = true; catcher.position.y = -0.3; scene.add(catcher);
-function tree(x, z, s = 1) {
-  const g = new THREE.Group();
-  g.add(at(cyl(0.1 * s, 0.14 * s, 0.5 * s, 0x8a6a4a, 8), 0, 0.25 * s, 0));
-  g.add(at(solid(new THREE.ConeGeometry(0.62 * s, 1.0 * s, 8), 0x6fbf73), 0, 0.95 * s, 0));
-  g.add(at(solid(new THREE.ConeGeometry(0.46 * s, 0.8 * s, 8), 0x82cc84), 0, 1.45 * s, 0));
-  g.position.set(x, -0.3, z); return g;
+const iconCache = {};
+function iconTexture(kind) {
+  return (iconCache[kind] ||= canvasTexture(256, 256, (g) => {
+    g.strokeStyle = "#fff"; g.fillStyle = "#fff"; g.lineWidth = 9; g.lineCap = "round"; g.lineJoin = "round";
+    (ICONS[kind] || ICONS.Sconosciuto)(g);
+  }));
 }
-function buildGround() {
-  ground.clear();
-  const w = layout.w + 0.4, d = layout.d + 0.2;
-  const rim = box(w + 0.5, 0.2, d + 0.5, 0xc9dcbe); rim.position.set(layout.cx, -0.2, layout.cz); ground.add(rim);
-  const tile = box(w, 0.3, d, 0xe9f1e2); tile.position.set(layout.cx, -0.15, layout.cz); ground.add(tile);
-  const trees = [[-1, -1, 1.1], [1, -1, 0.9], [-1, 0.2, 0.8], [1, 0.4, 1.15], [-1, 1, 1], [1, 1, 0.85], [0.1, -1.1, 0.8]];
-  trees.forEach(([fx, fz, s]) => ground.add(tree(layout.cx + fx * (w / 2 + 1.1), layout.cz + fz * (d / 2 + 0.9), s)));
+
+// -------------------------------------------------------------------- platform
+const platform = new THREE.Group(); scene.add(platform);
+function roundedLoop(w, d, r, y) {
+  const s = new THREE.Shape();
+  s.moveTo(-w / 2 + r, -d / 2); s.lineTo(w / 2 - r, -d / 2); s.quadraticCurveTo(w / 2, -d / 2, w / 2, -d / 2 + r);
+  s.lineTo(w / 2, d / 2 - r); s.quadraticCurveTo(w / 2, d / 2, w / 2 - r, d / 2); s.lineTo(-w / 2 + r, d / 2);
+  s.quadraticCurveTo(-w / 2, d / 2, -w / 2, d / 2 - r); s.lineTo(-w / 2, -d / 2 + r); s.quadraticCurveTo(-w / 2, -d / 2, -w / 2 + r, -d / 2);
+  return new THREE.BufferGeometry().setFromPoints(s.getPoints(8).map((p) => new THREE.Vector3(p.x, y, p.y)));
+}
+function buildPlatform() {
+  platform.clear();
+  const w = layout.w + 0.5, d = layout.d + 0.5;
+  const slab = new THREE.Mesh(new RoundedBoxGeometry(w, 0.4, d, 4, 0.35),
+    new THREE.MeshPhysicalMaterial({ color: 0x0a1222, metalness: 0.5, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.2 }));
+  slab.position.set(layout.cx, -0.2, layout.cz); platform.add(slab);
+  const grid = new THREE.GridHelper(Math.max(w, d), Math.round(Math.max(w, d) / 0.9), 0x1b4a7a, 0x123456);
+  grid.position.set(layout.cx, 0.005, layout.cz); grid.scale.set(w / Math.max(w, d), 1, d / Math.max(w, d));
+  grid.material.transparent = true; grid.material.opacity = 0.45; platform.add(grid);
+  const edge = new THREE.LineLoop(roundedLoop(w - 0.04, d - 0.04, 0.33, 0.01), new THREE.LineBasicMaterial({ color: glow(CYAN, 2.2) }));
+  edge.position.set(layout.cx, 0, layout.cz); platform.add(edge);
+  const under = new THREE.LineLoop(roundedLoop(w, d, 0.35, -0.39), new THREE.LineBasicMaterial({ color: glow(0x7b5cff, 1.8) }));
+  under.position.set(layout.cx, 0, layout.cz); platform.add(under);
+  const halo = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.6, d * 1.6).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: radial, color: 0x1f5cff, transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending }));
+  halo.position.set(layout.cx, -0.42, layout.cz); platform.add(halo);
+}
+
+// -------------------------------------------------------------------- tiles
+const glassMaterial = () => new THREE.MeshPhysicalMaterial({
+  color: 0x0f1d33, metalness: 0.1, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05, transparent: true, opacity: 0.86,
+  emissive: 0x061224,
+});
+function makeTile(kind, size = 1.7) {
+  const group = new THREE.Group();
+  const h = 0.3;
+  const body = new THREE.Mesh(new RoundedBoxGeometry(size, h, size, 4, 0.16), glassMaterial());
+  body.position.y = h / 2; group.add(body);
+  const topLine = new THREE.LineLoop(roundedLoop(size - 0.06, size - 0.06, 0.14, h + 0.004), new THREE.LineBasicMaterial({ color: glow(ONLINE, 2.4) }));
+  const baseLine = new THREE.LineLoop(roundedLoop(size + 0.02, size + 0.02, 0.17, 0.02), new THREE.LineBasicMaterial({ color: glow(ONLINE, 1.2), transparent: true, opacity: 0.8 }));
+  group.add(topLine, baseLine);
+  const icon = new THREE.Mesh(new THREE.PlaneGeometry(size * 0.62, size * 0.62).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: iconTexture(kind), color: glow(KIND_COLOR[kind] || KIND_COLOR.Sconosciuto, 1.7), transparent: true, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+  icon.position.y = h + 0.03; icon.renderOrder = 3; group.add(icon);   // always after the glass
+  const under = new THREE.Mesh(new THREE.PlaneGeometry(size * 2.2, size * 2.2).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: radial, color: ONLINE, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }));
+  under.position.y = 0.008; group.add(under);
+  return { group, body, topLine, baseLine, icon, under };
+}
+
+// -------------------------------------------------------------------- holo panels
+// Floating glass panels with the real numbers of the network, drawn on a canvas.
+const PANEL_W = 640, PANEL_H = 400;
+function panelFrame(g, title) {
+  g.clearRect(0, 0, PANEL_W, PANEL_H);
+  const bg = g.createLinearGradient(0, 0, 0, PANEL_H);
+  bg.addColorStop(0, "rgba(20,48,88,0.78)"); bg.addColorStop(1, "rgba(8,18,38,0.62)");
+  rrect(g, 6, 6, PANEL_W - 12, PANEL_H - 12, 26); g.fillStyle = bg; g.fill();
+  g.lineWidth = 3; g.strokeStyle = "rgba(120,220,255,0.75)"; g.stroke();
+  g.fillStyle = "rgba(150,225,255,0.9)"; g.font = "600 30px Segoe UI, system-ui, sans-serif"; g.fillText(title.toUpperCase(), 40, 68);
+}
+const PANELS = [
+  { title: "Dispositivi", draw(g) {
+    g.fillStyle = "#fff"; g.font = "700 150px Segoe UI, system-ui, sans-serif"; g.fillText(String(info.total || 0), 36, 230);
+    g.font = "500 30px Segoe UI, system-ui, sans-serif"; g.fillStyle = "rgba(190,215,240,0.85)";
+    g.fillText(info.subnet ? `rete ${info.subnet}` : "rete locale", 40, 290);
+    g.fillStyle = info.flagged ? "#ff7aa8" : "#3dffa2";
+    g.fillText(info.flagged ? `${info.flagged} da controllare` : "nessun avviso", 40, 340);
+  } },
+  { title: "In linea", draw(g) {
+    const total = info.total || 0, online = info.online || 0, f = total ? Math.min(1, online / total) : 0;
+    g.lineWidth = 26; g.lineCap = "round";
+    g.strokeStyle = "rgba(90,130,180,0.35)"; g.beginPath(); g.arc(470, 225, 110, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = "#3dffa2"; g.beginPath(); g.arc(470, 225, 110, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); g.stroke();
+    g.fillStyle = "#fff"; g.font = "700 64px Segoe UI, system-ui, sans-serif"; g.textAlign = "center"; g.fillText(`${Math.round(f * 100)}%`, 470, 248); g.textAlign = "left";
+    g.font = "700 120px Segoe UI, system-ui, sans-serif"; g.fillText(String(online), 40, 230);
+    g.font = "500 30px Segoe UI, system-ui, sans-serif"; g.fillStyle = "rgba(190,215,240,0.85)"; g.fillText(`su ${total}`, 44, 290);
+  } },
+  { title: "Per tipo", draw(g) {
+    const counts = KIND_ORDER.map((k) => [k, [...nodes.values()].filter((r) => r.data.kind === k).length]).filter(([, n]) => n);
+    const max = Math.max(1, ...counts.map(([, n]) => n));
+    const n = Math.max(1, counts.length), bw = Math.min(70, 520 / n - 14);
+    counts.forEach(([k, c], i) => {
+      const x = 46 + i * (bw + 14), bh = (c / max) * 200, y = 330 - bh;
+      const grad = g.createLinearGradient(0, y, 0, 330);
+      grad.addColorStop(0, hex(KIND_COLOR[k])); grad.addColorStop(1, "rgba(40,80,140,0.4)");
+      g.fillStyle = grad; rrect(g, x, y, bw, bh, 8); g.fill();
+      g.fillStyle = "#fff"; g.font = "700 26px Segoe UI, system-ui, sans-serif"; g.textAlign = "center"; g.fillText(String(c), x + bw / 2, y - 10);
+      g.fillStyle = "rgba(190,215,240,0.8)"; g.font = "500 20px Segoe UI, system-ui, sans-serif"; g.fillText(({ Telefono: "Tel", Tablet: "Tab", Stampante: "Stamp", "Assistente vocale": "Voce", "Dispositivo smart": "Smart", Sconosciuto: "?" })[k] || k, x + bw / 2, 362);
+      g.textAlign = "left";
+    });
+  } },
+];
+const panelGroup = new THREE.Group(); scene.add(panelGroup);
+const panelMeshes = PANELS.map((p) => {
+  const c = document.createElement("canvas"); c.width = PANEL_W; c.height = PANEL_H;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 2.25), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+  const beam = new THREE.Mesh(new THREE.PlaneGeometry(0.03, 1), new THREE.MeshBasicMaterial({ color: glow(CYAN, 1.4), transparent: true, opacity: 0.5 }));
+  panelGroup.add(mesh, beam);
+  return { ...p, canvas: c, texture: t, mesh, beam };
+});
+function drawPanels() {
+  panelMeshes.forEach((p) => { const g = p.canvas.getContext("2d"); panelFrame(g, p.title); p.draw(g); p.texture.needsUpdate = true; });
+}
+function placePanels() {
+  const z = layout.hubZ - 1.2, y = 2.6;
+  panelMeshes.forEach((p, i) => {
+    const x = (i - 1) * 4.0 * Math.cos(YAW), dz = -(i - 1) * 4.0 * Math.sin(YAW);
+    p.mesh.position.set(x, y, z + dz);
+    p.beam.position.set(x, y / 2 - 0.5, z + dz); p.beam.scale.y = y - 1;
+  });
 }
 
 // -------------------------------------------------------------------- state
@@ -183,7 +235,7 @@ const startedAt = performance.now();
 
 const labels = document.getElementById("labels");
 const el = (id) => document.getElementById(id);
-const stateColor = (d) => (d.flagged ? CORAL : d.online ? GREEN : GREY);
+const stateColor = (d) => (d.flagged ? FLAGGED : d.online ? ONLINE : OFFLINE);
 
 function arrange(list) {
   const sorted = [...list].sort((a, b) => {
@@ -199,76 +251,52 @@ function arrange(list) {
     const row = Math.floor(i / cols), inRow = Math.min(cols, n - row * cols), col = i % cols;
     places.set(d.mac, { x: (col - (inRow - 1) / 2) * SPACING_X, z: hubZ + HUB_GAP + row * SPACING_Z, row });
   });
-  const busZ = Array.from({ length: rows }, (_, r) => hubZ + HUB_GAP + r * SPACING_Z - 1.4);
-  layout = { w: (cols - 1) * SPACING_X + 3.4, d: HUB_GAP + (rows - 1) * SPACING_Z + 3.6, cx: 0, cz: hubZ + (HUB_GAP + (rows - 1) * SPACING_Z) / 2 - 0.3, hubZ, busZ, places };
-}
-
-// A round white pedestal with a ring in the state colour.
-function makePedestal(radius = 0.95) {
-  const base = cyl(radius, radius + 0.04, 0.14, 0xffffff, 56); base.position.y = 0.07;
-  const ringMaterial = new THREE.MeshBasicMaterial({ color: GREEN });
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(radius - 0.05, 0.028, 8, 72).rotateX(Math.PI / 2), ringMaterial);
-  ring.position.y = 0.145; base.add(ring); ring.position.y = 0.075;
-  return { base, ringMaterial };
+  const busZ = Array.from({ length: rows }, (_, r) => hubZ + HUB_GAP + r * SPACING_Z - 1.45);
+  layout = { w: (cols - 1) * SPACING_X + 3.2, d: HUB_GAP + (rows - 1) * SPACING_Z + 3.4, cx: 0, cz: hubZ + (HUB_GAP + (rows - 1) * SPACING_Z) / 2, hubZ, busZ, places };
 }
 
 function makeLabel() {
   const t = document.createElement("div");
   t.className = "tag";
-  t.innerHTML = "<i></i><span></span>";
+  t.innerHTML = "<i></i><b></b><em></em>";
   labels.appendChild(t);
   return t;
 }
 const short = (text) => (text.length > 18 ? text.slice(0, 17) + "…" : text);
 
 function buildNode(data) {
-  const group = new THREE.Group();
-  const pedestal = makePedestal();
-  group.add(pedestal.base);
-  const model = (MODELS[data.kind] || MODELS.Sconosciuto)(KIND_COLOR[data.kind] || KIND_COLOR.Sconosciuto);
-  model.position.y = 0.14;
-  group.add(model);
-  const pick = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 1.6, 12), new THREE.MeshBasicMaterial({ visible: false }));
-  pick.position.y = 0.7; pick.userData.mac = data.mac; group.add(pick);
-  nodeGroup.add(group);
-  return { data, group, pedestal, model, pick, label: makeLabel(), born: performance.now(), link: null, pulse: null };
+  const tile = makeTile(data.kind);
+  const pick = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1, 1.8), new THREE.MeshBasicMaterial({ visible: false }));
+  pick.position.y = 0.4; pick.userData.mac = data.mac; tile.group.add(pick);
+  nodeGroup.add(tile.group);
+  return { data, tile, group: tile.group, pick, label: makeLabel(), born: performance.now(), link: null, pulse: null, lift: 0 };
 }
 function disposeNode(rec) { nodeGroup.remove(rec.group); rec.label.remove(); dropLink(rec); }
 function dropLink(rec) { if (rec.link) { linkGroup.remove(rec.link); linkGroup.remove(rec.pulse); rec.link = rec.pulse = null; } }
 
-function bar(group, a, b, color, opacity, width = 0.06) {
-  const length = a.distanceTo(b);
-  if (length < 0.01) return;
-  const m = new THREE.Mesh(new THREE.BoxGeometry(length, 0.02, width), new THREE.MeshBasicMaterial({ color, transparent: true, opacity }));
-  m.position.copy(a).lerp(b, 0.5);
-  m.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
-  group.add(m);
-}
-function dot(group, p, color, r = 0.09) {
-  const d = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.03, 14), new THREE.MeshBasicMaterial({ color }));
-  d.position.copy(p); group.add(d);
+function line(points, color, opacity = 1) {
+  return new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity }));
 }
 function buildBus() {
   busGroup.clear();
   const places = [...layout.places.values()];
   if (!places.length) return;
-  const y = 0.01, last = layout.busZ[layout.busZ.length - 1], pale = 0xb9cdb0;
-  bar(busGroup, new THREE.Vector3(0, y, layout.hubZ), new THREE.Vector3(0, y, last), pale, 1, 0.08);
+  const y = 0.02, last = layout.busZ[layout.busZ.length - 1], c = glow(CYAN, 1.3);
+  busGroup.add(line([new THREE.Vector3(0, y, layout.hubZ), new THREE.Vector3(0, y, last)], c));
   layout.busZ.forEach((z, r) => {
     const xs = places.filter((p) => p.row === r).map((p) => p.x);
-    bar(busGroup, new THREE.Vector3(Math.min(0, ...xs), y, z), new THREE.Vector3(Math.max(0, ...xs), y, z), pale, 1, 0.08);
-    dot(busGroup, new THREE.Vector3(0, y + 0.01, z), pale, 0.13);
+    busGroup.add(line([new THREE.Vector3(Math.min(0, ...xs), y, z), new THREE.Vector3(Math.max(0, ...xs), y, z)], c));
+    const node = new THREE.Mesh(new THREE.CircleGeometry(0.1, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: glow(CYAN, 2.5) }));
+    node.position.set(0, y + 0.01, z); busGroup.add(node);
   });
 }
 function buildLink(rec) {
   const place = layout.places.get(rec.data.mac);
   const y = 0.02, bz = layout.busZ[place.row];
-  const path = [new THREE.Vector3(0, y, layout.hubZ), new THREE.Vector3(0, y, bz), new THREE.Vector3(place.x, y, bz), new THREE.Vector3(place.x, y, place.z)];
-  const color = stateColor(rec.data);
+  const path = [new THREE.Vector3(0, y, layout.hubZ), new THREE.Vector3(0, y, bz), new THREE.Vector3(place.x, y, bz), new THREE.Vector3(place.x, y, place.z - 0.85)];
   const group = new THREE.Group();
-  bar(group, path[2], path[3], color, rec.data.online ? 1 : 0.6, 0.07);
-  dot(group, path[2], color, 0.1);
-  const pulse = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.05, 16), new THREE.MeshBasicMaterial({ color: GREEN }));
+  group.add(line([path[2], path[3]], glow(stateColor(rec.data), rec.data.online ? 1.6 : 0.8)));
+  const pulse = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 12), new THREE.MeshBasicMaterial({ color: glow(0xffffff, 3) }));
   pulse.visible = false;
   linkGroup.add(group); linkGroup.add(pulse);
   const lengths = path.slice(1).map((p, i) => p.distanceTo(path[i]));
@@ -283,32 +311,40 @@ function pointAt(rec, u) {
 }
 
 function applyState(rec) {
-  const d = rec.data, t = rec.label;
-  t.querySelector("span").textContent = short(d.name);
+  const d = rec.data, t = rec.label, c = stateColor(d);
+  t.querySelector("b").textContent = short(d.name);
+  t.querySelector("em").textContent = d.ip || "";
   t.classList.toggle("flagged", !!d.flagged);
   t.classList.toggle("offline", !d.online);
-  rec.pedestal.ringMaterial.color.set(stateColor(d));
+  rec.tile.topLine.material.color.copy(glow(c, d.online || d.flagged ? 2.4 : 1.1));
+  rec.tile.baseLine.material.color.copy(glow(c, 1.1));
+  rec.tile.under.material.color.set(c);
+  rec.tile.under.material.opacity = d.online ? 0.22 : 0.08;
+  rec.tile.icon.material.color.copy(glow(KIND_COLOR[d.kind] || KIND_COLOR.Sconosciuto, d.online ? 1.7 : 0.55));
 }
 
 function buildHub(data) {
-  const group = new THREE.Group();
-  const pedestal = makePedestal(1.45);
-  group.add(pedestal.base);
-  const model = MODELS.Router(); model.position.y = 0.14; model.scale.setScalar(0.95); group.add(model);
-  group.position.set(0, 0, layout.hubZ);
-  const pick = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 1.6, 16), new THREE.MeshBasicMaterial({ visible: false }));
-  pick.position.y = 0.8; pick.userData.mac = data.mac; group.add(pick);
-  scene.add(group);
+  const tile = makeTile("Router", 2.5);
+  tile.topLine.material.color.copy(glow(CYAN, 2.6)); tile.baseLine.material.color.copy(glow(CYAN, 1.3)); tile.under.material.color.set(CYAN);
+  tile.under.material.opacity = 0.35;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.025, 8, 96).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: glow(CYAN, 2) }));
+  ring.position.y = 0.05; tile.group.add(ring);
+  tile.group.position.set(0, 0, layout.hubZ);
+  const pick = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1, 2.6), new THREE.MeshBasicMaterial({ visible: false }));
+  pick.position.y = 0.4; pick.userData.mac = data.mac; tile.group.add(pick);
+  scene.add(tile.group);
   const label = makeLabel();
-  label.querySelector("span").textContent = "Router";
-  hub = { group, model, pick, label, data };
+  label.classList.add("hubtag");
+  label.querySelector("b").textContent = "Router";
+  label.querySelector("em").textContent = data.ip || "";
+  hub = { tile, group: tile.group, pick, label, data, ring };
 }
 
 function setScene(payload) {
   info = payload.info || {};
   const incoming = payload.nodes || [];
   arrange(incoming);
-  buildGround();
+  buildPlatform();
   buildBus();
   const seen = new Set();
   incoming.forEach((data) => {
@@ -318,7 +354,7 @@ function setScene(payload) {
       if (rec) disposeNode(rec);
       rec = buildNode(data);
       nodes.set(data.mac, rec);
-      rec.born = performance.now() + nodes.size * 40;
+      rec.born = performance.now() + nodes.size * 45;
     }
     rec.data = data;
     const spot = layout.places.get(data.mac);
@@ -329,11 +365,13 @@ function setScene(payload) {
   if (hub) { scene.remove(hub.group); hub.label.remove(); hub = null; }
   if (payload.router) buildHub(payload.router);
   if (selectedMac && !nodes.has(selectedMac) && !(payload.router && payload.router.mac === selectedMac)) selectedMac = "";
+  panelGroup.visible = !!(payload.router || incoming.length);
+  placePanels(); drawPanels();
   renderPanel();
   resize();
 }
 
-// -------------------------------------------------------------------- panel
+// -------------------------------------------------------------------- side panel
 function ago(text) {
   const t = Date.parse(text);
   if (!text || Number.isNaN(t)) return text || "—";
@@ -355,12 +393,11 @@ function cardFor(d, isRouter) {
   const c = document.createElement("div");
   c.className = "card" + (d.mac === selectedMac ? " selected" : "");
   c.dataset.mac = d.mac;
-  const color = isRouter ? GREEN : stateColor(d);
+  const color = isRouter ? CYAN : stateColor(d);
   c.style.setProperty("--bar", hex(color));
   const stateText = isRouter ? "ROUTER" : d.flagged ? "NUOVO" : d.online ? "ONLINE" : "OFFLINE";
   const kind = isRouter ? "Gateway" : d.kind;
-  c.innerHTML = `<div class="row"><span class="name"></span><span class="chip"></span><span class="state">${stateText}</span></div><div class="why"></div>`
-    + '<dl class="more"></dl>';
+  c.innerHTML = `<div class="row"><span class="name"></span><span class="chip"></span><span class="state">${stateText}</span></div><div class="why"></div><dl class="more"></dl>`;
   c.querySelector(".name").textContent = d.name;
   c.querySelector(".chip").textContent = kind;
   c.querySelector(".why").textContent = why(d, isRouter);
@@ -372,7 +409,6 @@ function cardFor(d, isRouter) {
   c.addEventListener("click", () => choose(d.mac === selectedMac ? "" : d.mac));
   return c;
 }
-
 function renderPanel() {
   const cards = el("cards");
   cards.replaceChildren();
@@ -383,9 +419,6 @@ function renderPanel() {
   list.forEach((d) => { cards.append(cardFor(d, false)); count++; });
   if (!count) { const none = document.createElement("div"); none.id = "none"; none.textContent = filter === "all" ? "Nessun dispositivo ancora." : "Nessun dispositivo in questa categoria."; cards.append(none); }
   el("sub").textContent = [info.subnet ? `Rete ${info.subnet}` : "La tua rete", info.router_ip ? `Router ${info.router_ip}` : ""].filter(Boolean).join("  ·  ");
-  el("pOnline").textContent = `${info.online || 0} IN LINEA`;
-  el("pTotal").textContent = `${info.total || 0} TOTALE`;
-  el("pFlag").hidden = !info.flagged; el("pFlag").textContent = `${info.flagged || 0} DA CONTROLLARE`;
   el("empty").textContent = message;
   el("empty").style.display = !hub && nodes.size === 0 ? "flex" : "none";
 }
@@ -397,23 +430,24 @@ document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("cli
 
 // ------------------------------------------------------------------- camera
 const cam = { yaw: YAW, pitch: PITCH, zoom: 1, focus: new THREE.Vector3(), tyaw: YAW, tpitch: PITCH, tzoom: 1, tfocus: new THREE.Vector3() };
-
+const centre = () => new THREE.Vector3(layout.cx, 0.9, layout.cz);
 function fitHalfHeight() {
   const aspect = camera.aspect || 1;
   const c = Math.abs(Math.cos(YAW)), s = Math.abs(Math.sin(YAW));
-  const screenW = (layout.w - 1.2) * c + (layout.d - 1.2) * s + 2.6;
-  const screenH = ((layout.w - 1.2) * s + (layout.d - 1.2) * c) * Math.sin(PITCH) + 3.6;
+  const screenW = Math.max(layout.w * c + layout.d * s, 10.5) + 1.0;
+  const screenH = (layout.w * s + layout.d * c) * Math.sin(PITCH) + 4.6;
   return Math.max(screenH / 2, screenW / 2 / aspect);
 }
 function resize() {
   const w = stage.clientWidth || 800, h = stage.clientHeight || 500;
   renderer.setSize(w, h, false);
   renderer.domElement.style.width = w + "px"; renderer.domElement.style.height = h + "px";
+  if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); }
   camera.aspect = w / h;
   const hh = fitHalfHeight();
   Object.assign(camera, { left: -hh * camera.aspect, right: hh * camera.aspect, top: hh, bottom: -hh });
   camera.updateProjectionMatrix();
-  if (!selectedMac) cam.tfocus.set(layout.cx, 0.2, layout.cz - 0.3);
+  if (!selectedMac) cam.tfocus.copy(centre());
 }
 new ResizeObserver(resize).observe(stage);
 
@@ -435,7 +469,7 @@ dom.addEventListener("pointermove", (e) => {
   if (drag) {
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
-    if (drag.moved) { cam.tyaw -= dx * 0.006; cam.tpitch = THREE.MathUtils.clamp(cam.tpitch + dy * 0.004, 0.45, 1.25); drag.x = e.clientX; drag.y = e.clientY; }
+    if (drag.moved) { cam.tyaw -= dx * 0.006; cam.tpitch = THREE.MathUtils.clamp(cam.tpitch + dy * 0.004, 0.35, 1.2); drag.x = e.clientX; drag.y = e.clientY; }
     return;
   }
   const mac = pick(e);
@@ -449,13 +483,11 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "ArrowRight") cam.tyaw -= 0.12;
   if (e.key === "Escape") choose("");
 });
-
 function choose(mac) {
   selectedMac = mac;
   emit("select", mac);
   const rec = nodes.get(mac);
-  const centre = new THREE.Vector3(layout.cx, 0.2, layout.cz - 0.3);
-  cam.tfocus.copy(rec ? rec.group.position.clone().lerp(centre, 0.45).setY(0.2) : centre);
+  cam.tfocus.copy(rec ? rec.group.position.clone().lerp(centre(), 0.45).setY(0.6) : centre());
   cam.tzoom = rec ? 1.3 : 1;
   document.querySelectorAll(".card").forEach((c) => c.classList.toggle("selected", c.dataset.mac === mac));
   const chosen = document.querySelector(".card.selected");
@@ -465,14 +497,15 @@ function choose(mac) {
 // -------------------------------------------------------------------- loop
 const ease = (t) => 1 - Math.pow(1 - t, 3);
 const tmp = new THREE.Vector3();
-function project(obj, yOffset, node) {
+function project(obj, below, node) {
+  // the label sits centred under the tile, `below` scene units lower on screen
   obj.getWorldPosition(tmp);
-  tmp.y += yOffset;
   tmp.project(camera);
   const w = stage.clientWidth, h = stage.clientHeight;
   const unit = (w / (camera.right - camera.left)) * camera.zoom;
-  const k = Math.max(0.6, Math.min(1, (unit * SPACING_X * Math.cos(YAW) * 0.95) / 150));
-  node.style.transform = `translate(${Math.round((tmp.x * 0.5 + 0.5) * w)}px, ${Math.round((-tmp.y * 0.5 + 0.5) * h)}px) translate(-50%, 0) scale(${k.toFixed(3)})`;
+  const k = Math.max(0.62, Math.min(1, (unit * SPACING_X * 0.9) / 150));
+  const x = (tmp.x * 0.5 + 0.5) * w, y = (-tmp.y * 0.5 + 0.5) * h + below * unit;
+  node.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, 0) scale(${k.toFixed(3)})`;
   node.style.zIndex = String(Math.round((1 - tmp.z) * 1000));
 }
 
@@ -487,26 +520,32 @@ function animate(now) {
   camera.position.set(cam.focus.x + Math.sin(cam.yaw) * Math.cos(cam.pitch) * d, cam.focus.y + Math.sin(cam.pitch) * d, cam.focus.z + Math.cos(cam.yaw) * Math.cos(cam.pitch) * d);
   camera.lookAt(cam.focus);
 
+  const bob = reduceMotion ? 0 : Math.sin(t * 1.2) * 0.06;
+  panelMeshes.forEach((p, i) => { p.mesh.rotation.y = cam.yaw; p.mesh.position.y = 2.6 + (reduceMotion ? 0 : Math.sin(t * 1.1 + i) * 0.06); });
   if (hub) {
-    hub.model.traverse((o) => { if (o.userData.blink !== undefined) o.material.color.setScalar(0.7 + 0.3 * Math.sin(t * 3 + o.userData.blink)); });
-    project(hub.group, -0.1, hub.label);
+    hub.ring.scale.setScalar(1 + (reduceMotion ? 0 : 0.03 * Math.sin(t * 2)));
+    hub.tile.icon.position.y = 0.33 + Math.abs(bob) * 0.6;
+    project(hub.group, 0.95, hub.label);
     hub.label.classList.toggle("selected", selectedMac === hub.data.mac);
   }
   for (const rec of nodes.values()) {
-    const age = Math.max(0, Math.min(1, (now - rec.born) / 450));
+    const age = Math.max(0, Math.min(1, (now - rec.born) / 500));
     const sel = rec.data.mac === selectedMac, hov = rec.data.mac === hoverMac;
-    rec.group.scale.set(1, Math.max(0.001, ease(age)), 1);
-    rec.model.position.y = 0.14 + (sel ? 0.12 : hov ? 0.06 : 0);
-    rec.pedestal.ringMaterial.color.set(sel || hov ? 0xffffff : stateColor(rec.data));
+    rec.lift += ((sel ? 0.35 : hov ? 0.18 : 0) - rec.lift) * 0.15;
+    rec.group.position.y = rec.lift;
+    rec.group.scale.setScalar(Math.max(0.001, ease(age)));
+    if (rec.data.flagged && !reduceMotion) rec.tile.under.material.opacity = 0.18 + 0.14 * Math.sin(t * 3);
+    rec.tile.topLine.material.color.copy(glow(sel || hov ? 0xffffff : stateColor(rec.data), sel ? 3 : rec.data.online || rec.data.flagged ? 2.4 : 1.1));
     if (rec.data.online && !reduceMotion && rec.link) {
       const phase = t * 0.12 + rec.path[3].x * 0.05 + rec.path[3].z * 0.03;
       pointAt(rec, phase - Math.floor(phase)); rec.pulse.visible = age >= 1;
     } else if (rec.pulse) rec.pulse.visible = false;
-    rec.label.style.opacity = String(Math.min(1, age * 1.5));
+    rec.label.style.opacity = String(Math.min(1, age * 1.5) * (rec.data.online ? 1 : 0.7));
     rec.label.classList.toggle("selected", sel);
-    project(rec.group, -0.1, rec.label);
+    rec.label.classList.toggle("hover", hov);
+    project(rec.group, 0.62, rec.label);
   }
-  renderer.render(scene, camera);
+  if (composer) composer.render(); else renderer.render(scene, camera);
 }
 
 window.MedusaMap = {
@@ -515,7 +554,6 @@ window.MedusaMap = {
   select(mac) { choose(mac || ""); },
   ready: true,
 };
-buildGround();
 resize();
 requestAnimationFrame(animate);
 emit("ready");
