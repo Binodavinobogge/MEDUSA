@@ -78,7 +78,7 @@ The radar arranges observed endpoints visually. It is not a geographical map and
 
 ## Network map
 
-The **Mappa** tab draws the devices found by the Detect collector as a real 3D scene (WebGL, shown with QtWebEngine): the router in the middle, then PCs, phones, TVs and other devices on glass plinths around it, joined by lines with moving pulses. The camera drifts slowly; drag to orbit, scroll to zoom, click a device to focus on it and see its details. A device with a security event is marked in red. If WebGL or QtWebEngine is not available, MEDUSA falls back to a simpler 2D drawing of the same map (set `MEDUSA_MAP=classic` to force it). The scene source is in `ui/web/src/map3d.js`; the bundled `ui/web/map3d.bundle.js` is committed, and Node is needed only to rebuild it (`cd ui/web && npm install && npm run build`).
+The **Mappa** tab draws the devices found by the Detect collector as a real 3D scene (WebGL, shown with QtWebEngine): the router in the middle, then PCs, phones, TVs and other devices on flat base plates around it, joined by thin lines. It is drawn as a technical drawing (orthographic view, matte solids with crisp edges); the edge colour of each plate shows the state: green online, grey offline, red to check. Drag to orbit, scroll to zoom, click a device to focus on it and see its details. If WebGL or QtWebEngine is not available, MEDUSA falls back to a simpler 2D drawing of the same map (set `MEDUSA_MAP=classic` to force it). The scene source is in `ui/web/src/map3d.js`; the bundled `ui/web/map3d.bundle.js` is committed, and Node is needed only to rebuild it (`cd ui/web && npm install && npm run build`).
 
 ![Network map](preview/mappa-rete.png)
 
