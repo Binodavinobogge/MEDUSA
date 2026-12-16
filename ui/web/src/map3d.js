@@ -1,8 +1,8 @@
-// MEDUSA network map: a technical 3D drawing made with three.js.
+// MEDUSA network map: an isometric 3D scene made with three.js.
 //
-// Look: matte off-white solids with crisp dark edges on a graphite floor, an orthographic camera
-// (no perspective distortion) and one accent colour. Status is shown by the colour of each base
-// plate edge, never by glow.
+// Look: deep-blue slabs with a lime edge strip on a fine grid, circuit-style links, an
+// orthographic camera (no perspective distortion) and glass name chips. Status is shown by the
+// colour of each slab's edge strip: lime online, blue-grey offline, coral to check.
 //
 // The page is driven from Python through `window.MedusaMap`:
 //   MedusaMap.setScene(payload)   payload: {info, router, nodes: [{mac, name, kind, ip, ...}]}
@@ -12,10 +12,10 @@
 import * as THREE from "three";
 
 const ACCENT = {
-  Router: "#4da3ff", PC: "#4da3ff", Telefono: "#4da3ff", Tablet: "#4da3ff", TV: "#4da3ff",
-  Stampante: "#4da3ff", "Assistente vocale": "#4da3ff", "Dispositivo smart": "#4da3ff", Sconosciuto: "#7d8794",
+  Router: "#7fd0ff", PC: "#7fd0ff", Telefono: "#7fd0ff", Tablet: "#7fd0ff", TV: "#7fd0ff",
+  Stampante: "#7fd0ff", "Assistente vocale": "#b8f53c", "Dispositivo smart": "#b8f53c", Sconosciuto: "#8aa0bd",
 };
-const OK = 0x3fb950, OFF = 0x6e7681, ALERT = 0xf85149, BLUE = 0x4da3ff;
+const OK = 0xb8f53c, OFF = 0x5b7396, ALERT = 0xff7b8a, BLUE = 0x7fd0ff;
 const RING = 6.2;                       // scene units for radius 1.0 of the layout
 const PITCH = 0.615;                    // true isometric elevation, in radians
 const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -40,31 +40,42 @@ const scene = new THREE.Scene();
 const camera = new THREE.OrthographicCamera(-10, 10, 10, -10, -60, 60);
 
 // -------------------------------------------------------------------- lights
-scene.add(new THREE.HemisphereLight(0xffffff, 0x4a5462, 2.1));
-const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-sun.position.set(-7, 12, 6);
+scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x1a2c52, 1.9));
+const sun = new THREE.DirectionalLight(0xffffff, 1.7);
+sun.position.set(-6, 12, 7);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 40 });
-sun.shadow.radius = 3; sun.shadow.bias = -0.0005;
+Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 1, far: 40 });
+sun.shadow.radius = 4; sun.shadow.bias = -0.0005;
 scene.add(sun);
 
 // --------------------------------------------------------------------- floor
-const floor = new THREE.Mesh(
-  new THREE.CircleGeometry(10.6, 128).rotateX(-Math.PI / 2),
-  new THREE.MeshLambertMaterial({ color: 0x1a2028 }),
-);
-floor.receiveShadow = true;
-scene.add(floor);
-const floorEdge = new THREE.LineLoop(
-  new THREE.BufferGeometry().setFromPoints(Array.from({ length: 129 }, (_, i) => new THREE.Vector3(Math.cos(i / 128 * 6.2832) * 10.6, 0.004, Math.sin(i / 128 * 6.2832) * 10.6))),
-  new THREE.LineBasicMaterial({ color: 0x3a4452 }),
-);
-scene.add(floorEdge);
-const grid = new THREE.GridHelper(21, 21, 0x2a323d, 0x222a34);
+function glowTexture(rgb, size = 128) {
+  const c = document.createElement("canvas"); c.width = c.height = size;
+  const g = c.getContext("2d");
+  const grad = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, `rgba(${rgb},0.9)`); grad.addColorStop(1, `rgba(${rgb},0)`);
+  g.fillStyle = grad; g.fillRect(0, 0, size, size);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const glowLime = glowTexture("184,245,60"), glowCoral = glowTexture("255,123,138"), glowBlue = glowTexture("127,208,255");
+
+const catcher = new THREE.Mesh(new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.38 }));
+catcher.receiveShadow = true; catcher.position.y = 0.001;
+scene.add(catcher);
+const grid = new THREE.GridHelper(26, 26, 0x1f4a6e, 0x16365a);
 grid.position.y = 0.002;
-grid.material.transparent = true; grid.material.opacity = 0.55;
+grid.material.transparent = true; grid.material.opacity = 0.6;
 scene.add(grid);
+// small glowing studs on the grid, like the markers of a circuit board
+const studs = new THREE.Group();
+[[-9, -3], [-8, 5], [9, -6], [8, 4], [-3, -9], [4, 9], [-5, 8], [6, -9], [-10, 0], [10, 1]].forEach(([x, z]) => {
+  const stud = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.12, 20), new THREE.MeshStandardMaterial({ color: 0x14305c, roughness: 0.4 }));
+  stud.position.set(x, 0.06, z);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.03, 16), new THREE.MeshBasicMaterial({ color: OK }));
+  cap.position.y = 0.075; stud.add(cap); studs.add(stud);
+});
+scene.add(studs);
 const rings = new THREE.Group();
 scene.add(rings);
 function setRings(radii) {
@@ -72,7 +83,7 @@ function setRings(radii) {
   radii.forEach((r) => {
     const pts = Array.from({ length: 129 }, (_, i) => new THREE.Vector3(Math.cos(i / 128 * 6.2832) * r * RING, 0.006, Math.sin(i / 128 * 6.2832) * r * RING));
     const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
-      new THREE.LineDashedMaterial({ color: 0x4a5566, dashSize: 0.22, gapSize: 0.18, transparent: true, opacity: 0.8 }));
+      new THREE.LineDashedMaterial({ color: 0x2f6b8f, dashSize: 0.2, gapSize: 0.2, transparent: true, opacity: 0.7 }));
     line.computeLineDistances();
     rings.add(line);
   });
@@ -80,9 +91,9 @@ function setRings(radii) {
 
 // ----------------------------------------------------------------- materials
 const paint = {};
-function lambert(color) { return (paint[color] ||= new THREE.MeshLambertMaterial({ color })); }
-const BODY = 0xe3e7ec, DARK = 0x3a414c, DARKER = 0x252b34, PAPER = 0xffffff;
-const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x0d1117 });
+function lambert(color) { return (paint[color] ||= new THREE.MeshStandardMaterial({ color, roughness: 0.42, metalness: 0.15 })); }
+const BODY = 0xe6ecf6, DARK = 0x2b3f66, DARKER = 0x182640, PAPER = 0xffffff;
+const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x0a1426, transparent: true, opacity: 0.55 });
 
 // A solid with crisp edges, like a drawing.
 function solid(geometry, color, { edges = true, cast = true } = {}) {
@@ -95,7 +106,7 @@ const box = (w, h, d, color, opts) => solid(new THREE.BoxGeometry(w, h, d), colo
 const cyl = (rt, rb, h, color, seg = 40) => solid(new THREE.CylinderGeometry(rt, rb, h, seg), color);
 const at = (obj, x, y, z) => { obj.position.set(x, y, z); return obj; };
 function screenOf(w, h, accent) {
-  const c = new THREE.Color(accent).multiplyScalar(0.22);
+  const c = new THREE.Color(accent).multiplyScalar(0.3);
   return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: c }));
 }
 
@@ -161,10 +172,10 @@ const MODELS = {
   Sconosciuto() {
     const g = new THREE.Group();
     const c = document.createElement("canvas"); c.width = c.height = 128;
-    const x = c.getContext("2d"); x.fillStyle = "#d6dae0"; x.fillRect(0, 0, 128, 128);
-    x.fillStyle = "#3a414c"; x.font = "bold 84px Segoe UI, system-ui, sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText("?", 64, 70);
+    const x = c.getContext("2d"); x.fillStyle = "#e6ecf6"; x.fillRect(0, 0, 128, 128);
+    x.fillStyle = "#2b3f66"; x.font = "bold 84px Segoe UI, system-ui, sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText("?", 64, 70);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-    const cube = box(0.5, 0.5, 0.5, new THREE.MeshLambertMaterial({ map: t }));
+    const cube = box(0.5, 0.5, 0.5, new THREE.MeshStandardMaterial({ map: t, roughness: 0.45 }));
     cube.position.y = 0.25; cube.rotation.y = 0.5; g.add(cube);
     return g;
   },
@@ -172,7 +183,7 @@ const MODELS = {
     const g = new THREE.Group();
     g.add(at(box(1.7, 0.28, 1.05, BODY), 0, 0.14, 0));
     g.add(at(box(1.2, 0.05, 0.01, DARKER, { edges: false }), 0, 0.15, 0.5275));
-    [0x4da3ff, 0x3fb950, 0x3fb950, 0xf2cc60].forEach((c, i) => {
+    [0x7fd0ff, 0xb8f53c, 0xb8f53c, 0xffd666].forEach((c, i) => {
       const led = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, 0.01), new THREE.MeshBasicMaterial({ color: c }));
       led.position.set(-0.3 + i * 0.2, 0.15, 0.535); led.userData.blink = i; g.add(led);
     });
@@ -198,20 +209,33 @@ const hud = { title: document.getElementById("title"), sub: document.getElementB
 const accentFor = (kind) => ACCENT[kind] || ACCENT.Sconosciuto;
 const stateColor = (d) => (d.flagged ? ALERT : d.online ? OK : OFF);
 
-// Base plate: a flat square slab whose edge shows the device state.
+// Base plate: a deep-blue slab with a glowing strip along its two front edges (status colour).
 function makePlate(size = 1.9) {
-  const geo = new THREE.BoxGeometry(size, 0.12, size);
-  const slab = new THREE.Mesh(geo, lambert(0x3b4552));
-  slab.position.y = 0.06; slab.receiveShadow = true; slab.castShadow = true;
-  const outline = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: OK }));
-  slab.add(outline);
-  return { slab, outline };
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(size, 0.14, size),
+    new THREE.MeshStandardMaterial({ color: 0x1d3a72, roughness: 0.3, metalness: 0.25 }));
+  slab.position.y = 0.07; slab.receiveShadow = true; slab.castShadow = true;
+  slab.add(new THREE.LineSegments(new THREE.EdgesGeometry(slab.geometry), new THREE.LineBasicMaterial({ color: 0x0a1a3a })));
+  const stripMaterial = new THREE.MeshBasicMaterial({ color: OK });
+  const h = size / 2;
+  const strips = [new THREE.BoxGeometry(size + 0.04, 0.05, 0.05), new THREE.BoxGeometry(0.05, 0.05, size + 0.04)];
+  const a = new THREE.Mesh(strips[0], stripMaterial); a.position.set(0, 0.06, h);
+  const b = new THREE.Mesh(strips[1], stripMaterial); b.position.set(h, 0.06, 0);
+  slab.add(a, b);
+  // four small studs on the corners of the top face
+  [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([x, z]) => {
+    const dot = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.012, 10), new THREE.MeshBasicMaterial({ color: 0x5d8fd0 }));
+    dot.position.set(x * (h - 0.16), 0.073, z * (h - 0.16)); slab.add(dot);
+  });
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(size * 2.4, size * 2.4).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: glowLime, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.22 }));
+  glow.position.y = -0.065; slab.add(glow);
+  return { slab, outline: { material: stripMaterial }, glow };
 }
 
 function makeLabel() {
   const el = document.createElement("div");
   el.className = "tag";
-  el.innerHTML = '<span class="dot"></span><span class="name"></span><span class="meta"></span>';
+  el.innerHTML = '<span class="name"></span><span class="state"></span><span class="meta"></span>';
   labels.appendChild(el);
   return el;
 }
@@ -243,20 +267,26 @@ function dropLink(rec) {
 }
 
 function buildLink(rec) {
-  const end = new THREE.Vector3(rec.group.position.x, 0.02, rec.group.position.z);
-  const start = new THREE.Vector3(0, 0.02, 0);
-  const geometry = new THREE.BufferGeometry().setFromPoints([start, end]);
+  // Circuit-style link: a thin flat bar from the router to the device with a dot at each end.
+  const start = new THREE.Vector3(0, 0.03, 0);
+  const end = new THREE.Vector3(rec.group.position.x, 0.03, rec.group.position.z);
+  const length = start.distanceTo(end);
   const online = rec.data.online;
-  const color = rec.data.flagged ? ALERT : BLUE;
-  const material = online
-    ? new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.8 })
-    : new THREE.LineDashedMaterial({ color: OFF, dashSize: 0.18, gapSize: 0.14, transparent: true, opacity: 0.7 });
-  const line = new THREE.Line(geometry, material);
-  if (!online) line.computeLineDistances();
-  const pulse = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.16), new THREE.MeshBasicMaterial({ color }));
+  const color = rec.data.flagged ? ALERT : online ? OK : OFF;
+  const group = new THREE.Group();
+  const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: online ? 0.8 : 0.45 });
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(length, 0.02, 0.045), material);
+  bar.position.copy(start).lerp(end, 0.5);
+  bar.rotation.y = -Math.atan2(end.z - start.z, end.x - start.x);
+  group.add(bar);
+  [0.14, 0.86].forEach((f) => {
+    const dot = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.03, 14), new THREE.MeshBasicMaterial({ color }));
+    dot.position.copy(start).lerp(end, f); group.add(dot);
+  });
+  const pulse = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.04, 16), new THREE.MeshBasicMaterial({ color: 0xffffff }));
   pulse.visible = false;
-  linkGroup.add(line); linkGroup.add(pulse);
-  rec.link = line; rec.pulse = pulse; rec.start = start; rec.end = end;
+  linkGroup.add(group); linkGroup.add(pulse);
+  rec.link = group; rec.pulse = pulse; rec.start = start; rec.end = end;
 }
 
 function applyState(rec) {
@@ -264,8 +294,10 @@ function applyState(rec) {
   rec.plate.outline.material.color.set(stateColor(d));
   const l = rec.label;
   l.querySelector(".name").textContent = d.name;
+  const color = "#" + stateColor(d).toString(16).padStart(6, "0");
+  l.querySelector(".state").textContent = d.flagged ? "Controllare" : d.online ? "Online" : "Non visto";
+  l.querySelector(".state").style.color = color;
   l.querySelector(".meta").textContent = `${d.kind}${d.estimated ? " (stima)" : ""} · ${d.ip || "—"}`;
-  l.querySelector(".dot").style.background = "#" + stateColor(d).toString(16).padStart(6, "0");
   l.classList.toggle("flagged", !!d.flagged);
   l.classList.toggle("offline", !d.online);
 }
@@ -302,26 +334,32 @@ function setScene(payload) {
 
 function buildHub(data) {
   const group = new THREE.Group();
-  const base = solid(new THREE.CylinderGeometry(1.7, 1.7, 0.14, 96), 0x2b323c);
-  base.position.y = 0.07; group.add(base);
-  const ring = new THREE.LineLoop(
-    new THREE.BufferGeometry().setFromPoints(Array.from({ length: 97 }, (_, i) => new THREE.Vector3(Math.cos(i / 96 * 6.2832) * 1.7, 0.145, Math.sin(i / 96 * 6.2832) * 1.7))),
-    new THREE.LineBasicMaterial({ color: BLUE }));
-  group.add(ring);
-  const model = MODELS.Router(ACCENT.Router); model.position.y = 0.14; model.scale.setScalar(1.1); group.add(model);
+  const plate = makePlate(3.5);
+  plate.outline.material.color.set(BLUE);
+  group.add(plate.slab);
+  const ringMat = new THREE.LineBasicMaterial({ color: OK, transparent: true, opacity: 0.85 });
+  [1.2, 1.55].forEach((r, i) => {
+    const pts = Array.from({ length: 97 }, (_, k) => new THREE.Vector3(Math.cos(k / 96 * 6.2832) * r, 0.16, Math.sin(k / 96 * 6.2832) * r));
+    group.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), i ? ringMat.clone() : ringMat));
+  });
+  // radar sweep: a faint lime wedge that turns slowly
+  const wedge = new THREE.Mesh(new THREE.CircleGeometry(1.55, 48, 0, 0.9).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: glowLime, color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+  wedge.position.y = 0.165; group.add(wedge);
+  const model = MODELS.Router(ACCENT.Router); model.position.y = 0.14; model.scale.setScalar(0.95); group.add(model);
   const pick = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 1.8, 1.6, 16), new THREE.MeshBasicMaterial({ visible: false }));
   pick.position.y = 0.8; pick.userData.mac = data.mac; group.add(pick);
   scene.add(group);
   const label = makeLabel();
   label.classList.add("hubtag");
   label.querySelector(".name").textContent = "Router";
-  label.querySelector(".meta").textContent = data.ip || "";
-  label.querySelector(".dot").style.background = "#4da3ff";
-  hub = { group, model, pick, label, data };
+  label.querySelector(".state").textContent = data.ip || "";
+  label.querySelector(".state").style.color = "#b8f53c";
+  hub = { group, model, pick, label, data, wedge };
 }
 
 function updateHud() {
-  hud.title.textContent = "La tua rete";
+  hud.title.textContent = "Mappa di rete";
   const parts = [];
   if (info.router_ip) parts.push(`Router ${info.router_ip}`);
   if (info.subnet) parts.push(`rete ${info.subnet}`);
@@ -433,22 +471,26 @@ function animate(now) {
 
   if (hub) {
     hub.model.traverse((o) => { if (o.userData.blink !== undefined) o.material.color.setScalar(0.65 + 0.35 * Math.sin(t * 3 + o.userData.blink)); });
-    project(hub.group, -0.25, hub.label);
+    hub.wedge.rotation.y = -t * 0.9;
+    project(hub.group, -0.8, hub.label);
     hub.label.classList.toggle("selected", selectedMac === hub.data.mac);
   }
   for (const rec of nodes.values()) {
     const age = Math.max(0, Math.min(1, (now - rec.born) / 420));
     const sel = rec.data.mac === selectedMac, hov = rec.data.mac === hoverMac;
     rec.group.scale.set(nodeScale, nodeScale * Math.max(0.001, ease(age)), nodeScale);
-    rec.plate.outline.material.color.set(sel || hov ? BLUE : stateColor(rec.data));
+    rec.plate.outline.material.color.set(sel || hov ? 0xffffff : stateColor(rec.data));
+    rec.plate.glow.material.map = rec.data.flagged ? glowCoral : rec.data.online ? glowLime : glowBlue;
+    rec.plate.glow.material.opacity = (sel ? 0.5 : hov ? 0.38 : rec.data.online ? 0.2 : 0.1) + (rec.data.flagged ? 0.08 * Math.sin(t * 3) : 0);
     if (rec.data.online && !reduceMotion && rec.link) {
-      const u = (t * 0.2 + (rec.group.position.x * 0.37 + rec.group.position.z * 0.21)) % 1;
-      rec.pulse.position.lerpVectors(rec.start, rec.end, u < 0 ? u + 1 : u); rec.pulse.visible = age >= 1;
+      const phase = t * 0.2 + (rec.group.position.x * 0.37 + rec.group.position.z * 0.21);
+      const u = 0.14 + 0.72 * (phase - Math.floor(phase));
+      rec.pulse.position.lerpVectors(rec.start, rec.end, u); rec.pulse.visible = age >= 1;
     } else if (rec.pulse) rec.pulse.visible = false;
     rec.label.style.opacity = String(Math.min(1, age * 1.5));
     rec.label.classList.toggle("selected", sel);
     rec.label.classList.toggle("hover", hov);
-    project(rec.group, -0.25, rec.label);
+    project(rec.group, -0.62 * nodeScale, rec.label);
   }
   renderer.render(scene, camera);
 }
