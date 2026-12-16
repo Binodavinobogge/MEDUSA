@@ -1,8 +1,8 @@
-// MEDUSA network map: a dark, holographic 3D scene made with three.js, plus a column of cards.
+// MEDUSA network map: a dark, sober 3D scene made with three.js, plus a column of cards.
 //
-// Devices are glass tiles with a glowing line icon, laid out in rows below the router on a dark
-// platform. Floating glass panels above show the real numbers of the network. A bloom pass makes
-// only the neon parts glow (their colours are pushed above 1.0); text and glass stay sharp.
+// Each device is a small 3D model (monitor, phone, TV, printer...) in aluminium, graphite and dark
+// glass, standing directly on a slate platform, laid out in rows below the router. Floating panels
+// show the real numbers of the network. A light bloom pass makes only screens and LEDs glow.
 //
 // The page is driven from Python through `window.MedusaMap`:
 //   MedusaMap.setScene(payload)   payload: {info, router, nodes: [{mac, name, kind, ip, ...}]}
@@ -17,13 +17,14 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 
-const ONLINE = 0x3dffa2, OFFLINE = 0x5f7186, FLAGGED = 0xff4d8d, CYAN = 0x38e1ff;
+const ONLINE = 0x34c77b, OFFLINE = 0x8a94a3, FLAGGED = 0xe5484d, ACCENT = 0x5b9bff;
+// Muted tints for the bars of the "per tipo" panel.
 const KIND_COLOR = {
-  Router: 0x38e1ff, PC: 0x4da8ff, Telefono: 0xa77bff, Tablet: 0xff6bd5, TV: 0xffb23d,
-  Stampante: 0x3dffa2, "Assistente vocale": 0x38e1ff, "Dispositivo smart": 0xffe14d, Sconosciuto: 0x8aa0bd,
+  Router: 0x5b9bff, PC: 0x5b9bff, Telefono: 0x7f8cff, Tablet: 0x8fa6c7, TV: 0x6fb0d9,
+  Stampante: 0x6fc2a6, "Assistente vocale": 0x79b8c9, "Dispositivo smart": 0xc9b27a, Sconosciuto: 0x8a94a3,
 };
 const KIND_ORDER = ["PC", "Telefono", "Tablet", "TV", "Stampante", "Assistente vocale", "Dispositivo smart", "Sconosciuto"];
-const SPACING_X = 3.2, SPACING_Z = 3.0, HUB_GAP = 3.7;
+const SPACING_X = 3.3, SPACING_Z = 3.1, HUB_GAP = 3.8;
 const PITCH = 0.62, YAW = 0.62;
 const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const emit = (kind, value = "") => console.log(`MEDUSA:${kind}:${value}`);
@@ -41,31 +42,41 @@ try {
 }
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.setClearColor(0x04070d, 1);
+renderer.setClearColor(0x0b0f15, 1);
 stage.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0x04070d, 40, 75);
+scene.background = new THREE.Color(0x0b0f15);
+scene.fog = new THREE.Fog(0x0b0f15, 40, 75);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.35;
+scene.environmentIntensity = 0.5;
 const camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 1, 100);   // tight depth range: no z-fighting
 
 let composer = null, bloom = null;
 try {
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.85, 0.55, 1.0);
+  bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.35, 0.3, 1.1);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 } catch (error) {
   composer = null;   // no bloom: the scene still draws, just without the glow
 }
 
-scene.add(new THREE.HemisphereLight(0x9fc8ff, 0x05070d, 0.5));
-const key = new THREE.DirectionalLight(0xffffff, 1.1);
+scene.add(new THREE.HemisphereLight(0xdfe8f5, 0x0b0f15, 0.9));
+const key = new THREE.DirectionalLight(0xffffff, 1.5);
 key.position.set(-6, 12, 8);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 50 });
+key.shadow.radius = 4; key.shadow.bias = -0.0004;
 scene.add(key);
+const rim = new THREE.DirectionalLight(0x9fb8ff, 0.7);
+rim.position.set(8, 5, -8);
+scene.add(rim);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 // ---------------------------------------------------------------- textures
 function canvasTexture(w, h, draw) {
@@ -84,26 +95,6 @@ function rrect(g, x, y, w, h, r) {
   g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
   g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
-// Line icons, white on transparent; the material tints them with the kind colour.
-const ICONS = {
-  PC(g) { rrect(g, 46, 56, 164, 108, 10); g.stroke(); g.beginPath(); g.moveTo(128, 164); g.lineTo(128, 196); g.moveTo(88, 200); g.lineTo(168, 200); g.stroke(); },
-  Telefono(g) { rrect(g, 88, 36, 80, 184, 16); g.stroke(); g.beginPath(); g.arc(128, 198, 6, 0, 7); g.fill(); },
-  Tablet(g) { rrect(g, 50, 60, 156, 136, 14); g.stroke(); g.beginPath(); g.arc(128, 180, 5, 0, 7); g.fill(); },
-  TV(g) { rrect(g, 30, 58, 196, 120, 8); g.stroke(); g.beginPath(); g.moveTo(84, 178); g.lineTo(70, 206); g.moveTo(172, 178); g.lineTo(186, 206); g.stroke(); },
-  Stampante(g) { rrect(g, 44, 100, 168, 76, 10); g.stroke(); g.strokeRect(80, 52, 96, 48); g.strokeRect(80, 150, 96, 56); },
-  "Assistente vocale"(g) { g.beginPath(); g.arc(128, 128, 30, 0, 7); g.stroke(); [56, 82].forEach((r) => { g.beginPath(); g.arc(128, 128, r, -0.7, 0.7); g.stroke(); g.beginPath(); g.arc(128, 128, r, Math.PI - 0.7, Math.PI + 0.7); g.stroke(); }); },
-  "Dispositivo smart"(g) { g.beginPath(); g.arc(128, 104, 54, 0.75, Math.PI * 2 + 0.4 - 0.75 + 0.35); g.stroke(); g.beginPath(); g.moveTo(104, 164); g.lineTo(152, 164); g.moveTo(108, 186); g.lineTo(148, 186); g.stroke(); },
-  Sconosciuto(g) { g.font = "bold 150px Segoe UI, system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("?", 128, 138); },
-  Router(g) { rrect(g, 40, 136, 176, 60, 12); g.stroke(); g.beginPath(); g.moveTo(80, 136); g.lineTo(70, 96); g.moveTo(176, 136); g.lineTo(186, 96); g.stroke();
-    [34, 62].forEach((r) => { g.beginPath(); g.arc(128, 112, r, Math.PI * 1.2, Math.PI * 1.8); g.stroke(); }); [96, 128, 160].forEach((x) => { g.beginPath(); g.arc(x, 166, 6, 0, 7); g.fill(); }); },
-};
-const iconCache = {};
-function iconTexture(kind) {
-  return (iconCache[kind] ||= canvasTexture(256, 256, (g) => {
-    g.strokeStyle = "#fff"; g.fillStyle = "#fff"; g.lineWidth = 9; g.lineCap = "round"; g.lineJoin = "round";
-    (ICONS[kind] || ICONS.Sconosciuto)(g);
-  }));
-}
 
 // -------------------------------------------------------------------- platform
 const platform = new THREE.Group(); scene.add(platform);
@@ -118,41 +109,132 @@ function buildPlatform() {
   platform.clear();
   const w = layout.w + 0.5, d = layout.d + 0.5;
   const slab = new THREE.Mesh(new RoundedBoxGeometry(w, 0.4, d, 4, 0.35),
-    new THREE.MeshPhysicalMaterial({ color: 0x0a1222, metalness: 0.5, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.2 }));
-  slab.position.set(layout.cx, -0.2, layout.cz); platform.add(slab);
-  const grid = new THREE.GridHelper(Math.max(w, d), Math.round(Math.max(w, d) / 0.9), 0x1b4a7a, 0x123456);
+    new THREE.MeshStandardMaterial({ color: 0x1a212b, metalness: 0.2, roughness: 0.55 }));
+  slab.position.set(layout.cx, -0.2, layout.cz); slab.receiveShadow = true; platform.add(slab);
+  const grid = new THREE.GridHelper(Math.max(w, d), Math.round(Math.max(w, d) / 0.9), 0x2a3340, 0x242c37);
   grid.position.set(layout.cx, 0.005, layout.cz); grid.scale.set(w / Math.max(w, d), 1, d / Math.max(w, d));
-  grid.material.transparent = true; grid.material.opacity = 0.45; platform.add(grid);
-  const edge = new THREE.LineLoop(roundedLoop(w - 0.04, d - 0.04, 0.33, 0.01), new THREE.LineBasicMaterial({ color: glow(CYAN, 2.2) }));
+  grid.material.transparent = true; grid.material.opacity = 0.6; platform.add(grid);
+  const edge = new THREE.LineLoop(roundedLoop(w - 0.04, d - 0.04, 0.33, 0.01), new THREE.LineBasicMaterial({ color: 0x3a4657 }));
   edge.position.set(layout.cx, 0, layout.cz); platform.add(edge);
-  const under = new THREE.LineLoop(roundedLoop(w, d, 0.35, -0.39), new THREE.LineBasicMaterial({ color: glow(0x7b5cff, 1.8) }));
-  under.position.set(layout.cx, 0, layout.cz); platform.add(under);
   const halo = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.6, d * 1.6).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: radial, color: 0x1f5cff, transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending }));
+    new THREE.MeshBasicMaterial({ map: radial, color: 0x2b4f8f, transparent: true, opacity: 0.12, depthWrite: false, blending: THREE.AdditiveBlending }));
   halo.position.set(layout.cx, -0.42, layout.cz); platform.add(halo);
 }
 
-// -------------------------------------------------------------------- tiles
-const glassMaterial = () => new THREE.MeshPhysicalMaterial({
-  color: 0x0f1d33, metalness: 0.1, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05, transparent: true, opacity: 0.86,
-  emissive: 0x061224,
+// -------------------------------------------------------------------- devices
+const MAT = {
+  alu: new THREE.MeshPhysicalMaterial({ color: 0xb9bec6, metalness: 0.85, roughness: 0.32 }),
+  grey: new THREE.MeshPhysicalMaterial({ color: 0x3b4048, metalness: 0.7, roughness: 0.38 }),
+  black: new THREE.MeshPhysicalMaterial({ color: 0x0c0e12, metalness: 0.3, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.1 }),
+  white: new THREE.MeshPhysicalMaterial({ color: 0xc9cdd3, metalness: 0.0, roughness: 0.5, clearcoat: 0.3 }),
+  fabric: new THREE.MeshStandardMaterial({ color: 0x4a5059, roughness: 0.95 }),
+  paper: new THREE.MeshStandardMaterial({ color: 0xd8dade, roughness: 0.9 }),
+};
+// A screen: dark blue gradient with a few quiet interface lines, slightly self-lit.
+const screenTexture = canvasTexture(320, 200, (g, w, h) => {
+  const bg = g.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, "#1d3352"); bg.addColorStop(1, "#0d1624");
+  g.fillStyle = bg; g.fillRect(0, 0, w, h);
+  g.fillStyle = "rgba(120,170,255,0.55)"; g.fillRect(22, 22, 90, 10);
+  g.fillStyle = "rgba(255,255,255,0.18)"; [52, 70, 88].forEach((y, i) => g.fillRect(22, y, 150 - i * 30, 6));
+  g.fillStyle = "rgba(91,155,255,0.45)"; [0, 1, 2, 3, 4, 5].forEach((i) => { const bh = 20 + ((i * 37) % 50); g.fillRect(190 + i * 18, 160 - bh, 11, bh); });
+  g.fillStyle = "rgba(255,255,255,0.08)"; g.beginPath(); g.moveTo(0, 0); g.lineTo(w * 0.55, 0); g.lineTo(0, h * 0.7); g.fill();
 });
-function makeTile(kind, size = 1.7) {
+const screenMaterial = new THREE.MeshStandardMaterial({ map: screenTexture, emissive: 0xffffff, emissiveMap: screenTexture, emissiveIntensity: 0.55, roughness: 0.2 });
+const unknownTexture = canvasTexture(128, 128, (g) => {
+  g.fillStyle = "#3b4048"; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = "#aab3c0"; g.font = "bold 80px Segoe UI, system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("?", 64, 70);
+});
+
+const rbox = (w, h, d, r, m) => { const x = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001)), m); x.castShadow = true; x.receiveShadow = true; return x; };
+const cyl = (rt, rb, h, m, seg = 40) => { const x = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), m); x.castShadow = true; x.receiveShadow = true; return x; };
+const at = (o, x, y, z) => { o.position.set(x, y, z); return o; };
+const screen = (w, h) => new THREE.Mesh(new THREE.PlaneGeometry(w, h), screenMaterial);
+const led = (color, k = 2.6) => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k) });
+
+// Each builder returns a Group standing on y = 0, about one unit wide, facing +z.
+const MODELS = {
+  PC() {
+    const g = new THREE.Group();
+    g.add(at(rbox(0.42, 0.03, 0.28, 0.012, MAT.alu), 0, 0.015, -0.02));
+    g.add(at(rbox(0.09, 0.32, 0.04, 0.015, MAT.alu), 0, 0.19, -0.06));
+    g.add(at(rbox(1.04, 0.66, 0.05, 0.03, MAT.black), 0, 0.66, 0));
+    g.add(at(screen(0.98, 0.6), 0, 0.66, 0.0262));
+    g.add(at(rbox(0.66, 0.02, 0.2, 0.008, MAT.alu), 0, 0.01, 0.42));
+    return g;
+  },
+  Telefono() {
+    const g = new THREE.Group();
+    g.add(at(rbox(0.42, 0.04, 0.3, 0.015, MAT.grey), 0, 0.02, -0.02));
+    const body = at(rbox(0.36, 0.74, 0.045, 0.06, MAT.black), 0, 0.42, -0.02); body.rotation.x = -0.18; g.add(body);
+    const s = screen(0.32, 0.68); s.position.z = 0.0235; body.add(s);
+    return g;
+  },
+  Tablet() {
+    const g = new THREE.Group();
+    g.add(at(rbox(0.6, 0.04, 0.3, 0.015, MAT.grey), 0, 0.02, -0.02));
+    const body = at(rbox(0.9, 0.62, 0.04, 0.05, MAT.grey), 0, 0.37, -0.02); body.rotation.x = -0.22; g.add(body);
+    const s = screen(0.84, 0.56); s.position.z = 0.0205; body.add(s);
+    return g;
+  },
+  TV() {
+    const g = new THREE.Group();
+    const panel = at(rbox(1.6, 0.9, 0.05, 0.02, MAT.black), 0, 0.62, 0); g.add(panel);
+    const s = screen(1.54, 0.84); s.position.z = 0.0262; panel.add(s);
+    for (const x of [-0.55, 0.55]) g.add(at(rbox(0.06, 0.18, 0.26, 0.015, MAT.grey), x, 0.09, 0));
+    return g;
+  },
+  Stampante() {
+    const g = new THREE.Group();
+    g.add(at(rbox(1.0, 0.36, 0.7, 0.06, MAT.white), 0, 0.18, 0));
+    g.add(at(rbox(0.8, 0.03, 0.4, 0.01, MAT.grey), 0, 0.375, -0.08));
+    g.add(at(rbox(0.56, 0.01, 0.3, 0.003, MAT.paper), 0, 0.21, 0.43));
+    g.add(at(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.02, 0.01), led(ONLINE)), 0.38, 0.3, 0.352));
+    return g;
+  },
+  "Assistente vocale"() {
+    const g = new THREE.Group();
+    g.add(at(cyl(0.3, 0.32, 0.56, MAT.fabric, 48), 0, 0.28, 0));
+    g.add(at(cyl(0.3, 0.3, 0.025, MAT.grey, 48), 0, 0.57, 0));
+    g.add(at(new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.012, 8, 64).rotateX(Math.PI / 2), led(ACCENT, 1.8)), 0, 0.585, 0));
+    return g;
+  },
+  "Dispositivo smart"() {
+    const g = new THREE.Group();
+    g.add(at(cyl(0.12, 0.15, 0.22, MAT.alu), 0, 0.11, 0));
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.28, 40, 28),
+      new THREE.MeshPhysicalMaterial({ color: 0xd9d4c8, roughness: 0.4, emissive: 0xffe3a6, emissiveIntensity: 0.12 }));
+    bulb.castShadow = true; g.add(at(bulb, 0, 0.47, 0));
+    return g;
+  },
+  Sconosciuto() {
+    const g = new THREE.Group();
+    const cube = rbox(0.55, 0.55, 0.55, 0.06, new THREE.MeshStandardMaterial({ map: unknownTexture, metalness: 0.4, roughness: 0.45 }));
+    cube.position.y = 0.275; cube.rotation.y = 0.45; g.add(cube);
+    return g;
+  },
+  Router() {
+    const g = new THREE.Group();
+    g.add(at(rbox(1.7, 0.3, 1.05, 0.1, MAT.white), 0, 0.15, 0));
+    g.add(at(rbox(1.2, 0.05, 0.01, 0.004, MAT.black), 0, 0.16, 0.527));
+    [ONLINE, ONLINE, ONLINE, ACCENT].forEach((c, i) => {
+      const l = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.025, 0.01), led(c)); l.position.set(-0.3 + i * 0.2, 0.16, 0.535); l.userData.blink = i; g.add(l);
+    });
+    for (const x of [-0.62, 0.62]) { const a = at(cyl(0.035, 0.045, 0.85, MAT.grey, 16), x, 0.72, -0.4); a.rotation.z = x < 0 ? 0.1 : -0.1; g.add(a); }
+    return g;
+  },
+};
+
+// A device on the platform: the model, a soft contact shadow and a quiet highlight for selection.
+function makeDevice(kind, scale = 1.4) {
   const group = new THREE.Group();
-  const h = 0.3;
-  const body = new THREE.Mesh(new RoundedBoxGeometry(size, h, size, 4, 0.16), glassMaterial());
-  body.position.y = h / 2; group.add(body);
-  const topLine = new THREE.LineLoop(roundedLoop(size - 0.06, size - 0.06, 0.14, h + 0.004), new THREE.LineBasicMaterial({ color: glow(ONLINE, 2.4) }));
-  const baseLine = new THREE.LineLoop(roundedLoop(size + 0.02, size + 0.02, 0.17, 0.02), new THREE.LineBasicMaterial({ color: glow(ONLINE, 1.2), transparent: true, opacity: 0.8 }));
-  group.add(topLine, baseLine);
-  const icon = new THREE.Mesh(new THREE.PlaneGeometry(size * 0.62, size * 0.62).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: iconTexture(kind), color: glow(KIND_COLOR[kind] || KIND_COLOR.Sconosciuto, 1.7), transparent: true, depthWrite: false,
-      polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
-  icon.position.y = h + 0.03; icon.renderOrder = 3; group.add(icon);   // always after the glass
-  const under = new THREE.Mesh(new THREE.PlaneGeometry(size * 2.2, size * 2.2).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: radial, color: ONLINE, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }));
-  under.position.y = 0.008; group.add(under);
-  return { group, body, topLine, baseLine, icon, under };
+  const model = (MODELS[kind] || MODELS.Sconosciuto)();
+  model.scale.setScalar(scale);
+  group.add(model);
+  const highlight = new THREE.Mesh(new THREE.PlaneGeometry(2.6 * scale, 2.6 * scale).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: radial, color: ACCENT, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  highlight.position.y = 0.006; group.add(highlight);
+  return { group, model, highlight };
 }
 
 // -------------------------------------------------------------------- holo panels
@@ -161,24 +243,24 @@ const PANEL_W = 640, PANEL_H = 400;
 function panelFrame(g, title) {
   g.clearRect(0, 0, PANEL_W, PANEL_H);
   const bg = g.createLinearGradient(0, 0, 0, PANEL_H);
-  bg.addColorStop(0, "rgba(20,48,88,0.78)"); bg.addColorStop(1, "rgba(8,18,38,0.62)");
-  rrect(g, 6, 6, PANEL_W - 12, PANEL_H - 12, 26); g.fillStyle = bg; g.fill();
-  g.lineWidth = 3; g.strokeStyle = "rgba(120,220,255,0.75)"; g.stroke();
-  g.fillStyle = "rgba(150,225,255,0.9)"; g.font = "600 30px Segoe UI, system-ui, sans-serif"; g.fillText(title.toUpperCase(), 40, 68);
+  bg.addColorStop(0, "rgba(30,38,50,0.9)"); bg.addColorStop(1, "rgba(18,24,33,0.85)");
+  rrect(g, 6, 6, PANEL_W - 12, PANEL_H - 12, 22); g.fillStyle = bg; g.fill();
+  g.lineWidth = 2; g.strokeStyle = "rgba(160,180,210,0.35)"; g.stroke();
+  g.fillStyle = "rgba(170,185,205,0.95)"; g.font = "600 30px Segoe UI, system-ui, sans-serif"; g.fillText(title.toUpperCase(), 40, 68);
 }
 const PANELS = [
   { title: "Dispositivi", draw(g) {
     g.fillStyle = "#fff"; g.font = "700 150px Segoe UI, system-ui, sans-serif"; g.fillText(String(info.total || 0), 36, 230);
     g.font = "500 30px Segoe UI, system-ui, sans-serif"; g.fillStyle = "rgba(190,215,240,0.85)";
     g.fillText(info.subnet ? `rete ${info.subnet}` : "rete locale", 40, 290);
-    g.fillStyle = info.flagged ? "#ff7aa8" : "#3dffa2";
+    g.fillStyle = info.flagged ? hex(FLAGGED) : hex(ONLINE);
     g.fillText(info.flagged ? `${info.flagged} da controllare` : "nessun avviso", 40, 340);
   } },
   { title: "In linea", draw(g) {
     const total = info.total || 0, online = info.online || 0, f = total ? Math.min(1, online / total) : 0;
     g.lineWidth = 26; g.lineCap = "round";
     g.strokeStyle = "rgba(90,130,180,0.35)"; g.beginPath(); g.arc(470, 225, 110, 0, Math.PI * 2); g.stroke();
-    g.strokeStyle = "#3dffa2"; g.beginPath(); g.arc(470, 225, 110, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); g.stroke();
+    g.strokeStyle = hex(ONLINE); g.beginPath(); g.arc(470, 225, 110, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); g.stroke();
     g.fillStyle = "#fff"; g.font = "700 64px Segoe UI, system-ui, sans-serif"; g.textAlign = "center"; g.fillText(`${Math.round(f * 100)}%`, 470, 248); g.textAlign = "left";
     g.font = "700 120px Segoe UI, system-ui, sans-serif"; g.fillText(String(online), 40, 230);
     g.font = "500 30px Segoe UI, system-ui, sans-serif"; g.fillStyle = "rgba(190,215,240,0.85)"; g.fillText(`su ${total}`, 44, 290);
@@ -190,7 +272,7 @@ const PANELS = [
     counts.forEach(([k, c], i) => {
       const x = 46 + i * (bw + 14), bh = (c / max) * 200, y = 330 - bh;
       const grad = g.createLinearGradient(0, y, 0, 330);
-      grad.addColorStop(0, hex(KIND_COLOR[k])); grad.addColorStop(1, "rgba(40,80,140,0.4)");
+      grad.addColorStop(0, hex(KIND_COLOR[k])); grad.addColorStop(1, "rgba(60,80,110,0.35)");
       g.fillStyle = grad; rrect(g, x, y, bw, bh, 8); g.fill();
       g.fillStyle = "#fff"; g.font = "700 26px Segoe UI, system-ui, sans-serif"; g.textAlign = "center"; g.fillText(String(c), x + bw / 2, y - 10);
       g.fillStyle = "rgba(190,215,240,0.8)"; g.font = "500 20px Segoe UI, system-ui, sans-serif"; g.fillText(({ Telefono: "Tel", Tablet: "Tab", Stampante: "Stamp", "Assistente vocale": "Voce", "Dispositivo smart": "Smart", Sconosciuto: "?" })[k] || k, x + bw / 2, 362);
@@ -203,7 +285,7 @@ const panelMeshes = PANELS.map((p) => {
   const c = document.createElement("canvas"); c.width = PANEL_W; c.height = PANEL_H;
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 2.25), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
-  const beam = new THREE.Mesh(new THREE.PlaneGeometry(0.03, 1), new THREE.MeshBasicMaterial({ color: glow(CYAN, 1.4), transparent: true, opacity: 0.5 }));
+  const beam = new THREE.Mesh(new THREE.PlaneGeometry(0.03, 1), new THREE.MeshBasicMaterial({ color: 0x8a9bb5, transparent: true, opacity: 0.35 }));
   panelGroup.add(mesh, beam);
   return { ...p, canvas: c, texture: t, mesh, beam };
 });
@@ -265,11 +347,11 @@ function makeLabel() {
 const short = (text) => (text.length > 18 ? text.slice(0, 17) + "…" : text);
 
 function buildNode(data) {
-  const tile = makeTile(data.kind);
-  const pick = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1, 1.8), new THREE.MeshBasicMaterial({ visible: false }));
-  pick.position.y = 0.4; pick.userData.mac = data.mac; tile.group.add(pick);
-  nodeGroup.add(tile.group);
-  return { data, tile, group: tile.group, pick, label: makeLabel(), born: performance.now(), link: null, pulse: null, lift: 0 };
+  const device = makeDevice(data.kind);
+  const pick = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.4, 1.6), new THREE.MeshBasicMaterial({ visible: false }));
+  pick.position.y = 0.6; pick.userData.mac = data.mac; device.group.add(pick);
+  nodeGroup.add(device.group);
+  return { data, device, group: device.group, pick, label: makeLabel(), born: performance.now(), link: null, pulse: null, lift: 0 };
 }
 function disposeNode(rec) { nodeGroup.remove(rec.group); rec.label.remove(); dropLink(rec); }
 function dropLink(rec) { if (rec.link) { linkGroup.remove(rec.link); linkGroup.remove(rec.pulse); rec.link = rec.pulse = null; } }
@@ -281,22 +363,22 @@ function buildBus() {
   busGroup.clear();
   const places = [...layout.places.values()];
   if (!places.length) return;
-  const y = 0.02, last = layout.busZ[layout.busZ.length - 1], c = glow(CYAN, 1.3);
-  busGroup.add(line([new THREE.Vector3(0, y, layout.hubZ), new THREE.Vector3(0, y, last)], c));
+  const y = 0.02, last = layout.busZ[layout.busZ.length - 1], c = 0x4a5a72;
+  busGroup.add(line([new THREE.Vector3(0, y, layout.hubZ + 0.9), new THREE.Vector3(0, y, last)], c));
   layout.busZ.forEach((z, r) => {
     const xs = places.filter((p) => p.row === r).map((p) => p.x);
     busGroup.add(line([new THREE.Vector3(Math.min(0, ...xs), y, z), new THREE.Vector3(Math.max(0, ...xs), y, z)], c));
-    const node = new THREE.Mesh(new THREE.CircleGeometry(0.1, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: glow(CYAN, 2.5) }));
+    const node = new THREE.Mesh(new THREE.CircleGeometry(0.1, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x6d7f9c }));
     node.position.set(0, y + 0.01, z); busGroup.add(node);
   });
 }
 function buildLink(rec) {
   const place = layout.places.get(rec.data.mac);
   const y = 0.02, bz = layout.busZ[place.row];
-  const path = [new THREE.Vector3(0, y, layout.hubZ), new THREE.Vector3(0, y, bz), new THREE.Vector3(place.x, y, bz), new THREE.Vector3(place.x, y, place.z - 0.85)];
+  const path = [new THREE.Vector3(0, y, layout.hubZ + 0.9), new THREE.Vector3(0, y, bz), new THREE.Vector3(place.x, y, bz), new THREE.Vector3(place.x, y, place.z - 0.6)];
   const group = new THREE.Group();
-  group.add(line([path[2], path[3]], glow(stateColor(rec.data), rec.data.online ? 1.6 : 0.8)));
-  const pulse = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 12), new THREE.MeshBasicMaterial({ color: glow(0xffffff, 3) }));
+  group.add(line([path[2], path[3]], stateColor(rec.data), rec.data.online ? 1 : 0.6));
+  const pulse = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 12), new THREE.MeshBasicMaterial({ color: glow(ACCENT, 1.6) }));
   pulse.visible = false;
   linkGroup.add(group); linkGroup.add(pulse);
   const lengths = path.slice(1).map((p, i) => p.distanceTo(path[i]));
@@ -316,28 +398,21 @@ function applyState(rec) {
   t.querySelector("em").textContent = d.ip || "";
   t.classList.toggle("flagged", !!d.flagged);
   t.classList.toggle("offline", !d.online);
-  rec.tile.topLine.material.color.copy(glow(c, d.online || d.flagged ? 2.4 : 1.1));
-  rec.tile.baseLine.material.color.copy(glow(c, 1.1));
-  rec.tile.under.material.color.set(c);
-  rec.tile.under.material.opacity = d.online ? 0.22 : 0.08;
-  rec.tile.icon.material.color.copy(glow(KIND_COLOR[d.kind] || KIND_COLOR.Sconosciuto, d.online ? 1.7 : 0.55));
+  rec.device.highlight.material.color.set(d.flagged ? FLAGGED : ACCENT);
 }
 
 function buildHub(data) {
-  const tile = makeTile("Router", 2.5);
-  tile.topLine.material.color.copy(glow(CYAN, 2.6)); tile.baseLine.material.color.copy(glow(CYAN, 1.3)); tile.under.material.color.set(CYAN);
-  tile.under.material.opacity = 0.35;
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.025, 8, 96).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: glow(CYAN, 2) }));
-  ring.position.y = 0.05; tile.group.add(ring);
-  tile.group.position.set(0, 0, layout.hubZ);
-  const pick = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1, 2.6), new THREE.MeshBasicMaterial({ visible: false }));
-  pick.position.y = 0.4; pick.userData.mac = data.mac; tile.group.add(pick);
-  scene.add(tile.group);
+  const device = makeDevice("Router", 1.45);
+  device.highlight.material.opacity = 0.18;
+  device.group.position.set(0, 0, layout.hubZ);
+  const pick = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.2, 1.8), new THREE.MeshBasicMaterial({ visible: false }));
+  pick.position.y = 0.5; pick.userData.mac = data.mac; device.group.add(pick);
+  scene.add(device.group);
   const label = makeLabel();
   label.classList.add("hubtag");
   label.querySelector("b").textContent = "Router";
   label.querySelector("em").textContent = data.ip || "";
-  hub = { tile, group: tile.group, pick, label, data, ring };
+  hub = { device, group: device.group, pick, label, data };
 }
 
 function setScene(payload) {
@@ -393,7 +468,7 @@ function cardFor(d, isRouter) {
   const c = document.createElement("div");
   c.className = "card" + (d.mac === selectedMac ? " selected" : "");
   c.dataset.mac = d.mac;
-  const color = isRouter ? CYAN : stateColor(d);
+  const color = isRouter ? ACCENT : stateColor(d);
   c.style.setProperty("--bar", hex(color));
   const stateText = isRouter ? "ROUTER" : d.flagged ? "NUOVO" : d.online ? "ONLINE" : "OFFLINE";
   const kind = isRouter ? "Gateway" : d.kind;
@@ -497,15 +572,17 @@ function choose(mac) {
 // -------------------------------------------------------------------- loop
 const ease = (t) => 1 - Math.pow(1 - t, 3);
 const tmp = new THREE.Vector3();
-function project(obj, below, node) {
-  // the label sits centred under the tile, `below` scene units lower on screen
+const HEIGHT = { PC: 1.0, TV: 1.1, Telefono: 0.85, Tablet: 0.75, Stampante: 0.55, "Assistente vocale": 0.62, "Dispositivo smart": 0.78, Sconosciuto: 0.6, Router: 1.05 };
+function project(obj, top, node) {
+  // the label floats just above the device: `top` is the height of its model in scene units
   obj.getWorldPosition(tmp);
+  tmp.y += top;
   tmp.project(camera);
   const w = stage.clientWidth, h = stage.clientHeight;
   const unit = (w / (camera.right - camera.left)) * camera.zoom;
   const k = Math.max(0.62, Math.min(1, (unit * SPACING_X * 0.9) / 150));
-  const x = (tmp.x * 0.5 + 0.5) * w, y = (-tmp.y * 0.5 + 0.5) * h + below * unit;
-  node.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, 0) scale(${k.toFixed(3)})`;
+  const x = (tmp.x * 0.5 + 0.5) * w, y = (-tmp.y * 0.5 + 0.5) * h - 6;
+  node.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%) scale(${k.toFixed(3)})`;
   node.style.zIndex = String(Math.round((1 - tmp.z) * 1000));
 }
 
@@ -520,12 +597,10 @@ function animate(now) {
   camera.position.set(cam.focus.x + Math.sin(cam.yaw) * Math.cos(cam.pitch) * d, cam.focus.y + Math.sin(cam.pitch) * d, cam.focus.z + Math.cos(cam.yaw) * Math.cos(cam.pitch) * d);
   camera.lookAt(cam.focus);
 
-  const bob = reduceMotion ? 0 : Math.sin(t * 1.2) * 0.06;
   panelMeshes.forEach((p, i) => { p.mesh.rotation.y = cam.yaw; p.mesh.position.y = 2.6 + (reduceMotion ? 0 : Math.sin(t * 1.1 + i) * 0.06); });
   if (hub) {
-    hub.ring.scale.setScalar(1 + (reduceMotion ? 0 : 0.03 * Math.sin(t * 2)));
-    hub.tile.icon.position.y = 0.33 + Math.abs(bob) * 0.6;
-    project(hub.group, 0.95, hub.label);
+    hub.device.model.traverse((o) => { if (o.userData.blink !== undefined) o.material.color.copy(glow(o.userData.blink === 3 ? ACCENT : ONLINE, 1.2 + Math.max(0, Math.sin(t * 3 + o.userData.blink)) * 1.4)); });
+    project(hub.group, HEIGHT.Router * 1.45, hub.label);
     hub.label.classList.toggle("selected", selectedMac === hub.data.mac);
   }
   for (const rec of nodes.values()) {
@@ -534,8 +609,8 @@ function animate(now) {
     rec.lift += ((sel ? 0.35 : hov ? 0.18 : 0) - rec.lift) * 0.15;
     rec.group.position.y = rec.lift;
     rec.group.scale.setScalar(Math.max(0.001, ease(age)));
-    if (rec.data.flagged && !reduceMotion) rec.tile.under.material.opacity = 0.18 + 0.14 * Math.sin(t * 3);
-    rec.tile.topLine.material.color.copy(glow(sel || hov ? 0xffffff : stateColor(rec.data), sel ? 3 : rec.data.online || rec.data.flagged ? 2.4 : 1.1));
+    const base = rec.data.flagged ? 0.18 + (reduceMotion ? 0 : 0.1 * Math.sin(t * 3)) : 0;
+    rec.device.highlight.material.opacity += ((sel ? 0.5 : hov ? 0.3 : base) - rec.device.highlight.material.opacity) * 0.2;
     if (rec.data.online && !reduceMotion && rec.link) {
       const phase = t * 0.12 + rec.path[3].x * 0.05 + rec.path[3].z * 0.03;
       pointAt(rec, phase - Math.floor(phase)); rec.pulse.visible = age >= 1;
@@ -543,7 +618,7 @@ function animate(now) {
     rec.label.style.opacity = String(Math.min(1, age * 1.5) * (rec.data.online ? 1 : 0.7));
     rec.label.classList.toggle("selected", sel);
     rec.label.classList.toggle("hover", hov);
-    project(rec.group, 0.62, rec.label);
+    project(rec.group, (HEIGHT[rec.data.kind] || 0.8) * 1.4 + rec.lift, rec.label);
   }
   if (composer) composer.render(); else renderer.render(scene, camera);
 }
