@@ -17,10 +17,10 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 
-const ONLINE = 0x34c77b, OFFLINE = 0x8a94a3, FLAGGED = 0xe5484d, ACCENT = 0x5b9bff;
+const ONLINE = 0x34c77b, OFFLINE = 0x8a94a3, FLAGGED = 0xe5484d, ACCENT = 0x5cc8ff;
 // Muted tints for the bars of the "per tipo" panel.
 const KIND_COLOR = {
-  Router: 0x5b9bff, PC: 0x5b9bff, Telefono: 0x7f8cff, Tablet: 0x8fa6c7, TV: 0x6fb0d9,
+  Router: 0x5cc8ff, PC: 0x4aa8ff, Telefono: 0x7f9cff, Tablet: 0x8fa6c7, TV: 0x6fb0d9,
   Stampante: 0x6fc2a6, "Assistente vocale": 0x79b8c9, "Dispositivo smart": 0xc9b27a, Sconosciuto: 0x8a94a3,
 };
 const KIND_ORDER = ["PC", "Telefono", "Tablet", "TV", "Stampante", "Assistente vocale", "Dispositivo smart", "Sconosciuto"];
@@ -42,12 +42,12 @@ try {
 }
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.setClearColor(0x0b0f15, 1);
+renderer.setClearColor(0x081631, 1);
 stage.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0b0f15);
-scene.fog = new THREE.Fog(0x0b0f15, 40, 75);
+scene.background = new THREE.Color(0x081631);
+scene.fog = new THREE.Fog(0x081631, 40, 75);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.5;
@@ -64,7 +64,7 @@ try {
   composer = null;   // no bloom: the scene still draws, just without the glow
 }
 
-scene.add(new THREE.HemisphereLight(0xdfe8f5, 0x0b0f15, 0.9));
+scene.add(new THREE.HemisphereLight(0xd8ecff, 0x081631, 0.9));
 const key = new THREE.DirectionalLight(0xffffff, 1.5);
 key.position.set(-6, 12, 8);
 key.castShadow = true;
@@ -72,7 +72,7 @@ key.shadow.mapSize.set(2048, 2048);
 Object.assign(key.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 50 });
 key.shadow.radius = 4; key.shadow.bias = -0.0004;
 scene.add(key);
-const rim = new THREE.DirectionalLight(0x9fb8ff, 0.7);
+const rim = new THREE.DirectionalLight(0x6fd6ff, 0.8);
 rim.position.set(8, 5, -8);
 scene.add(rim);
 renderer.shadowMap.enabled = true;
@@ -109,15 +109,15 @@ function buildPlatform() {
   platform.clear();
   const w = layout.w + 0.5, d = layout.d + 0.5;
   const slab = new THREE.Mesh(new RoundedBoxGeometry(w, 0.4, d, 4, 0.35),
-    new THREE.MeshStandardMaterial({ color: 0x1a212b, metalness: 0.2, roughness: 0.55 }));
+    new THREE.MeshStandardMaterial({ color: 0x0b2350, metalness: 0.1, roughness: 0.6 }));
   slab.position.set(layout.cx, -0.2, layout.cz); slab.receiveShadow = true; platform.add(slab);
-  const grid = new THREE.GridHelper(Math.max(w, d), Math.round(Math.max(w, d) / 0.9), 0x2a3340, 0x242c37);
+  const grid = new THREE.GridHelper(Math.max(w, d), Math.round(Math.max(w, d) / 0.9), 0x1f4a94, 0x142c5a);
   grid.position.set(layout.cx, 0.005, layout.cz); grid.scale.set(w / Math.max(w, d), 1, d / Math.max(w, d));
   grid.material.transparent = true; grid.material.opacity = 0.6; platform.add(grid);
-  const edge = new THREE.LineLoop(roundedLoop(w - 0.04, d - 0.04, 0.33, 0.01), new THREE.LineBasicMaterial({ color: 0x3a4657 }));
+  const edge = new THREE.LineLoop(roundedLoop(w - 0.04, d - 0.04, 0.33, 0.01), new THREE.LineBasicMaterial({ color: 0x2f6fc0 }));
   edge.position.set(layout.cx, 0, layout.cz); platform.add(edge);
   const halo = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.6, d * 1.6).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: radial, color: 0x2b4f8f, transparent: true, opacity: 0.12, depthWrite: false, blending: THREE.AdditiveBlending }));
+    new THREE.MeshBasicMaterial({ map: radial, color: 0x2f7fd8, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }));
   halo.position.set(layout.cx, -0.42, layout.cz); platform.add(halo);
 }
 
@@ -133,11 +133,11 @@ const MAT = {
 // A screen: dark blue gradient with a few quiet interface lines, slightly self-lit.
 const screenTexture = canvasTexture(320, 200, (g, w, h) => {
   const bg = g.createLinearGradient(0, 0, w, h);
-  bg.addColorStop(0, "#1d3352"); bg.addColorStop(1, "#0d1624");
+  bg.addColorStop(0, "#163a6e"); bg.addColorStop(1, "#08142b");
   g.fillStyle = bg; g.fillRect(0, 0, w, h);
-  g.fillStyle = "rgba(120,170,255,0.55)"; g.fillRect(22, 22, 90, 10);
+  g.fillStyle = "rgba(111,214,255,0.6)"; g.fillRect(22, 22, 90, 10);
   g.fillStyle = "rgba(255,255,255,0.18)"; [52, 70, 88].forEach((y, i) => g.fillRect(22, y, 150 - i * 30, 6));
-  g.fillStyle = "rgba(91,155,255,0.45)"; [0, 1, 2, 3, 4, 5].forEach((i) => { const bh = 20 + ((i * 37) % 50); g.fillRect(190 + i * 18, 160 - bh, 11, bh); });
+  g.fillStyle = "rgba(92,200,255,0.5)"; [0, 1, 2, 3, 4, 5].forEach((i) => { const bh = 20 + ((i * 37) % 50); g.fillRect(190 + i * 18, 160 - bh, 11, bh); });
   g.fillStyle = "rgba(255,255,255,0.08)"; g.beginPath(); g.moveTo(0, 0); g.lineTo(w * 0.55, 0); g.lineTo(0, h * 0.7); g.fill();
 });
 const screenMaterial = new THREE.MeshStandardMaterial({ map: screenTexture, emissive: 0xffffff, emissiveMap: screenTexture, emissiveIntensity: 0.55, roughness: 0.2 });
@@ -243,10 +243,10 @@ const PANEL_W = 640, PANEL_H = 400;
 function panelFrame(g, title) {
   g.clearRect(0, 0, PANEL_W, PANEL_H);
   const bg = g.createLinearGradient(0, 0, 0, PANEL_H);
-  bg.addColorStop(0, "rgba(30,38,50,0.9)"); bg.addColorStop(1, "rgba(18,24,33,0.85)");
+  bg.addColorStop(0, "rgba(16,38,77,0.9)"); bg.addColorStop(1, "rgba(6,13,28,0.88)");
   rrect(g, 6, 6, PANEL_W - 12, PANEL_H - 12, 22); g.fillStyle = bg; g.fill();
-  g.lineWidth = 2; g.strokeStyle = "rgba(160,180,210,0.35)"; g.stroke();
-  g.fillStyle = "rgba(170,185,205,0.95)"; g.font = "600 30px Segoe UI, system-ui, sans-serif"; g.fillText(title.toUpperCase(), 40, 68);
+  g.lineWidth = 2; g.strokeStyle = "rgba(92,200,255,0.45)"; g.stroke();
+  g.fillStyle = "rgba(111,214,255,0.95)"; g.font = "600 30px Segoe UI, system-ui, sans-serif"; g.fillText(title.toUpperCase(), 40, 68);
 }
 const PANELS = [
   { title: "Dispositivi", draw(g) {
@@ -259,7 +259,7 @@ const PANELS = [
   { title: "In linea", draw(g) {
     const total = info.total || 0, online = info.online || 0, f = total ? Math.min(1, online / total) : 0;
     g.lineWidth = 26; g.lineCap = "round";
-    g.strokeStyle = "rgba(90,130,180,0.35)"; g.beginPath(); g.arc(470, 225, 110, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = "rgba(47,111,192,0.45)"; g.beginPath(); g.arc(470, 225, 110, 0, Math.PI * 2); g.stroke();
     g.strokeStyle = hex(ONLINE); g.beginPath(); g.arc(470, 225, 110, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); g.stroke();
     g.fillStyle = "#fff"; g.font = "700 64px Segoe UI, system-ui, sans-serif"; g.textAlign = "center"; g.fillText(`${Math.round(f * 100)}%`, 470, 248); g.textAlign = "left";
     g.font = "700 120px Segoe UI, system-ui, sans-serif"; g.fillText(String(online), 40, 230);
@@ -272,7 +272,7 @@ const PANELS = [
     counts.forEach(([k, c], i) => {
       const x = 46 + i * (bw + 14), bh = (c / max) * 200, y = 330 - bh;
       const grad = g.createLinearGradient(0, y, 0, 330);
-      grad.addColorStop(0, hex(KIND_COLOR[k])); grad.addColorStop(1, "rgba(60,80,110,0.35)");
+      grad.addColorStop(0, hex(KIND_COLOR[k])); grad.addColorStop(1, "rgba(31,74,148,0.35)");
       g.fillStyle = grad; rrect(g, x, y, bw, bh, 8); g.fill();
       g.fillStyle = "#fff"; g.font = "700 26px Segoe UI, system-ui, sans-serif"; g.textAlign = "center"; g.fillText(String(c), x + bw / 2, y - 10);
       g.fillStyle = "rgba(190,215,240,0.8)"; g.font = "500 20px Segoe UI, system-ui, sans-serif"; g.fillText(({ Telefono: "Tel", Tablet: "Tab", Stampante: "Stamp", "Assistente vocale": "Voce", "Dispositivo smart": "Smart", Sconosciuto: "?" })[k] || k, x + bw / 2, 362);
@@ -285,7 +285,7 @@ const panelMeshes = PANELS.map((p) => {
   const c = document.createElement("canvas"); c.width = PANEL_W; c.height = PANEL_H;
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 2.25), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
-  const beam = new THREE.Mesh(new THREE.PlaneGeometry(0.03, 1), new THREE.MeshBasicMaterial({ color: 0x8a9bb5, transparent: true, opacity: 0.35 }));
+  const beam = new THREE.Mesh(new THREE.PlaneGeometry(0.03, 1), new THREE.MeshBasicMaterial({ color: 0x5cc8ff, transparent: true, opacity: 0.4 }));
   panelGroup.add(mesh, beam);
   return { ...p, canvas: c, texture: t, mesh, beam };
 });
@@ -363,12 +363,12 @@ function buildBus() {
   busGroup.clear();
   const places = [...layout.places.values()];
   if (!places.length) return;
-  const y = 0.02, last = layout.busZ[layout.busZ.length - 1], c = 0x4a5a72;
+  const y = 0.02, last = layout.busZ[layout.busZ.length - 1], c = 0x2f6fc0;
   busGroup.add(line([new THREE.Vector3(0, y, layout.hubZ + 0.9), new THREE.Vector3(0, y, last)], c));
   layout.busZ.forEach((z, r) => {
     const xs = places.filter((p) => p.row === r).map((p) => p.x);
     busGroup.add(line([new THREE.Vector3(Math.min(0, ...xs), y, z), new THREE.Vector3(Math.max(0, ...xs), y, z)], c));
-    const node = new THREE.Mesh(new THREE.CircleGeometry(0.1, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x6d7f9c }));
+    const node = new THREE.Mesh(new THREE.CircleGeometry(0.1, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x5cc8ff }));
     node.position.set(0, y + 0.01, z); busGroup.add(node);
   });
 }

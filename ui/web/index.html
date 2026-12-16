@@ -7,18 +7,18 @@
 <style>
   :root {
     color-scheme: dark;
-    --glass: rgba(18,23,31,.88); --card: #1a212b; --card2: #202a36; --line: rgba(160,180,210,.14);
-    --ink: #eef2f7; --ink2: #95a1b2; --green: #34c77b; --grey: #8a94a3; --coral: #e5484d; --cyan: #5b9bff;
+    --glass: rgba(9,20,41,.88); --card: #0c1c3b; --card2: #10264d; --line: rgba(92,200,255,.16);
+    --ink: #eef2f7; --ink2: #9fb4c8; --green: #34c77b; --grey: #8a94a3; --coral: #e5484d; --cyan: #5cc8ff;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; }
   body {
-    background: #0b0f15;
+    background: #060d1c;
     color: var(--ink);
     font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
-  #app { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 330px; background: #0b0f15; }
+  #app { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 330px; background: radial-gradient(120% 90% at 35% 0%, #10264d 0%, #091429 55%, #060d1c 100%); }
   #view { position: relative; min-width: 0; min-height: 0; }
   #stage { position: absolute; inset: 0; }
   #stage canvas { display: block; cursor: grab; touch-action: none; }
@@ -27,7 +27,7 @@
 
   .tag {
     position: absolute; left: 0; top: 0; transform-origin: 50% 100%; display: flex; align-items: baseline; gap: 7px; white-space: nowrap;
-    padding: 5px 10px; border-radius: 9px; background: rgba(18,23,31,.86); border: 1px solid rgba(160,180,210,.22);
+    padding: 5px 10px; border-radius: 9px; background: rgba(9,20,41,.86); border: 1px solid rgba(92,200,255,.25);
     -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: 0 4px 14px rgba(0,0,0,.35);
   }
   .tag i { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex: none; align-self: center; }
@@ -41,7 +41,7 @@
 
   #topbar { position: absolute; left: 14px; right: 14px; top: 14px; display: flex; align-items: center; gap: 12px;
     padding: 9px 12px; border-radius: 16px; background: var(--glass); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0,0,0,.35); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); pointer-events: none; }
-  #logo { width: 34px; height: 34px; border-radius: 10px; background: #111821; border: 1px solid rgba(91,155,255,.5); display: grid; place-items: center;
+  #logo { width: 34px; height: 34px; border-radius: 10px; background: #0c1c3b; border: 1px solid rgba(92,200,255,.55); display: grid; place-items: center;
     color: var(--cyan); font-weight: 800; font-size: 16px; }
   #brand { font-size: 13px; font-weight: 700; letter-spacing: .42em; }
   #sub { font-size: 11px; color: var(--ink2); margin-top: 2px; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
@@ -59,13 +59,13 @@
     padding: 8px 2px 12px; cursor: pointer; border-bottom: 2px solid transparent; text-transform: uppercase; }
   #tabs button.on { color: var(--ink); border-bottom-color: var(--cyan); }
   #tabs button:hover { color: var(--ink); }
-  #cards { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 9px; scrollbar-width: thin; scrollbar-color: #2b3542 transparent; }
+  #cards { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 9px; scrollbar-width: thin; scrollbar-color: #1f4a94 transparent; }
   #none { color: var(--ink2); font-size: 13px; padding: 18px 6px; text-align: center; }
 
   .card { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px 12px 17px; cursor: pointer; flex: none; }
   .card::before { content: ""; position: absolute; left: 0; top: 11px; bottom: 11px; width: 3px; border-radius: 3px; background: var(--bar, var(--green)); }
   .card:hover { background: var(--card2); }
-  .card.selected { border-color: rgba(91,155,255,.6); background: var(--card2); }
+  .card.selected { border-color: rgba(92,200,255,.65); background: var(--card2); }
   .card .row { display: flex; align-items: center; gap: 9px; }
   .card .name { font-size: 14.5px; font-weight: 650; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .card .chip { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; font-size: 10px; letter-spacing: .06em; color: var(--ink2);
