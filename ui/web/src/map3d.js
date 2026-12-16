@@ -15,9 +15,9 @@ const ACCENT = {
   Router: "#7fd0ff", PC: "#7fd0ff", Telefono: "#7fd0ff", Tablet: "#7fd0ff", TV: "#7fd0ff",
   Stampante: "#7fd0ff", "Assistente vocale": "#b8f53c", "Dispositivo smart": "#b8f53c", Sconosciuto: "#8aa0bd",
 };
-const OK = 0xb8f53c, OFF = 0x5b7396, ALERT = 0xff7b8a, BLUE = 0x7fd0ff;
+const OK = 0xb8f53c, OFF = 0x6f88ad, ALERT = 0xff7b8a, BLUE = 0x7fd0ff;
 const RING = 6.2;                       // scene units for radius 1.0 of the layout
-const PITCH = 0.615;                    // true isometric elevation, in radians
+const PITCH = 0.85;                     // camera elevation in radians; the view looks straight at the rows
 const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const emit = (kind, value = "") => console.log(`MEDUSA:${kind}:${value}`);
 
@@ -40,7 +40,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.OrthographicCamera(-10, 10, 10, -10, -60, 60);
 
 // -------------------------------------------------------------------- lights
-scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x1a2c52, 1.9));
+scene.add(new THREE.HemisphereLight(0xe3eeff, 0x2a4272, 2.3));
 const sun = new THREE.DirectionalLight(0xffffff, 1.7);
 sun.position.set(-6, 12, 7);
 sun.castShadow = true;
@@ -63,31 +63,11 @@ const glowLime = glowTexture("184,245,60"), glowCoral = glowTexture("255,123,138
 const catcher = new THREE.Mesh(new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.38 }));
 catcher.receiveShadow = true; catcher.position.y = 0.001;
 scene.add(catcher);
-const grid = new THREE.GridHelper(26, 26, 0x1f4a6e, 0x16365a);
+const grid = new THREE.GridHelper(40, 40, 0x2b5f8a, 0x1f4670);
 grid.position.y = 0.002;
 grid.material.transparent = true; grid.material.opacity = 0.6;
 scene.add(grid);
-// small glowing studs on the grid, like the markers of a circuit board
-const studs = new THREE.Group();
-[[-9, -3], [-8, 5], [9, -6], [8, 4], [-3, -9], [4, 9], [-5, 8], [6, -9], [-10, 0], [10, 1]].forEach(([x, z]) => {
-  const stud = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.12, 20), new THREE.MeshStandardMaterial({ color: 0x14305c, roughness: 0.4 }));
-  stud.position.set(x, 0.06, z);
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.03, 16), new THREE.MeshBasicMaterial({ color: OK }));
-  cap.position.y = 0.075; stud.add(cap); studs.add(stud);
-});
-scene.add(studs);
-const rings = new THREE.Group();
-scene.add(rings);
-function setRings(radii) {
-  rings.clear();
-  radii.forEach((r) => {
-    const pts = Array.from({ length: 129 }, (_, i) => new THREE.Vector3(Math.cos(i / 128 * 6.2832) * r * RING, 0.006, Math.sin(i / 128 * 6.2832) * r * RING));
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
-      new THREE.LineDashedMaterial({ color: 0x2f6b8f, dashSize: 0.2, gapSize: 0.2, transparent: true, opacity: 0.7 }));
-    line.computeLineDistances();
-    rings.add(line);
-  });
-}
+const setRings = () => {};
 
 // ----------------------------------------------------------------- materials
 const paint = {};
@@ -195,13 +175,13 @@ const MODELS = {
 // -------------------------------------------------------------------- state
 const nodeGroup = new THREE.Group(); scene.add(nodeGroup);
 const linkGroup = new THREE.Group(); scene.add(linkGroup);
+const busGroup = new THREE.Group(); scene.add(busGroup);
 let hub = null;
 const nodes = new Map();
 let info = {};
 let selectedMac = "";
 let hoverMac = "";
 let message = "";
-let nodeScale = 1;
 const startedAt = performance.now();
 
 const labels = document.getElementById("labels");
@@ -212,7 +192,7 @@ const stateColor = (d) => (d.flagged ? ALERT : d.online ? OK : OFF);
 // Base plate: a deep-blue slab with a glowing strip along its two front edges (status colour).
 function makePlate(size = 1.9) {
   const slab = new THREE.Mesh(new THREE.BoxGeometry(size, 0.14, size),
-    new THREE.MeshStandardMaterial({ color: 0x1d3a72, roughness: 0.3, metalness: 0.25 }));
+    new THREE.MeshStandardMaterial({ color: 0x2c5199, roughness: 0.32, metalness: 0.2 }));
   slab.position.y = 0.07; slab.receiveShadow = true; slab.castShadow = true;
   slab.add(new THREE.LineSegments(new THREE.EdgesGeometry(slab.geometry), new THREE.LineBasicMaterial({ color: 0x0a1a3a })));
   const stripMaterial = new THREE.MeshBasicMaterial({ color: OK });
@@ -240,8 +220,26 @@ function makeLabel() {
   return el;
 }
 
-function placeOnRing(rec, data) {
-  rec.group.position.set(Math.cos(data.angle) * data.radius * RING, 0, Math.sin(data.angle) * data.radius * RING);
+// Rows layout: the router on top, the devices below in tidy rows, grouped by kind.
+const SPACING_X = 3.5, SPACING_Z = 3.3, HUB_GAP = 3.9;
+let layout = { w: 8, d: 8, cx: 0, cz: 0, hubZ: 0, busZ: [] };
+const KIND_ORDER = ["PC", "Telefono", "Tablet", "TV", "Stampante", "Assistente vocale", "Dispositivo smart", "Sconosciuto"];
+function arrange(list) {
+  const sorted = [...list].sort((a, b) => {
+    const ka = KIND_ORDER.indexOf(a.kind), kb = KIND_ORDER.indexOf(b.kind);
+    return (ka < 0 ? 99 : ka) - (kb < 0 ? 99 : kb) || String(a.name).localeCompare(String(b.name));
+  });
+  const n = sorted.length;
+  const cols = Math.max(1, Math.min(5, Math.ceil(Math.sqrt(n * 1.7))));
+  const rows = Math.max(1, Math.ceil(n / cols));
+  const hubZ = -HUB_GAP - ((rows - 1) * SPACING_Z) / 2;
+  const places = new Map();
+  sorted.forEach((d, i) => {
+    const row = Math.floor(i / cols), inRow = Math.min(cols, n - row * cols), col = i % cols;
+    places.set(d.mac, { x: (col - (inRow - 1) / 2) * SPACING_X, z: hubZ + HUB_GAP + row * SPACING_Z, row, inRow });
+  });
+  const busZ = Array.from({ length: rows }, (_, r) => hubZ + HUB_GAP + r * SPACING_Z - 1.55);
+  layout = { w: (cols - 1) * SPACING_X + 3.4, d: HUB_GAP + (rows - 1) * SPACING_Z + 3.8, cx: 0, cz: hubZ + (HUB_GAP + (rows - 1) * SPACING_Z) / 2, hubZ, busZ, places };
 }
 
 function buildNode(data) {
@@ -266,27 +264,53 @@ function dropLink(rec) {
   if (rec.link) { linkGroup.remove(rec.link); linkGroup.remove(rec.pulse); rec.link = rec.pulse = null; }
 }
 
+function bar(group, a, b, color, opacity, width = 0.05) {
+  const length = a.distanceTo(b);
+  if (length < 0.01) return;
+  const m = new THREE.Mesh(new THREE.BoxGeometry(length, 0.02, width), new THREE.MeshBasicMaterial({ color, transparent: true, opacity }));
+  m.position.copy(a).lerp(b, 0.5);
+  m.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
+  group.add(m);
+}
+function dot(group, p, color, r = 0.08) {
+  const d = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.03, 14), new THREE.MeshBasicMaterial({ color }));
+  d.position.copy(p); group.add(d);
+}
+function buildBus() {
+  // the shared wiring: a spine from the router down, and one bus across each row
+  busGroup.clear();
+  const place = [...layout.places.values()];
+  if (!place.length) return;
+  const y = 0.03, top = new THREE.Vector3(0, y, layout.hubZ), last = layout.busZ[layout.busZ.length - 1];
+  bar(busGroup, top, new THREE.Vector3(0, y, last), OK, 0.55, 0.07);
+  layout.busZ.forEach((z, r) => {
+    const xs = place.filter((p) => p.row === r).map((p) => p.x);
+    const lo = Math.min(0, ...xs), hi = Math.max(0, ...xs);
+    bar(busGroup, new THREE.Vector3(lo, y, z), new THREE.Vector3(hi, y, z), OK, 0.55, 0.07);
+    dot(busGroup, new THREE.Vector3(0, y, z), OK, 0.11);
+  });
+}
 function buildLink(rec) {
-  // Circuit-style link: a thin flat bar from the router to the device with a dot at each end.
-  const start = new THREE.Vector3(0, 0.03, 0);
-  const end = new THREE.Vector3(rec.group.position.x, 0.03, rec.group.position.z);
-  const length = start.distanceTo(end);
+  const place = layout.places.get(rec.data.mac);
+  const y = 0.03, bz = layout.busZ[place.row];
+  const path = [new THREE.Vector3(0, y, layout.hubZ), new THREE.Vector3(0, y, bz), new THREE.Vector3(place.x, y, bz), new THREE.Vector3(place.x, y, place.z)];
   const online = rec.data.online;
   const color = rec.data.flagged ? ALERT : online ? OK : OFF;
   const group = new THREE.Group();
-  const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: online ? 0.8 : 0.45 });
-  const bar = new THREE.Mesh(new THREE.BoxGeometry(length, 0.02, 0.045), material);
-  bar.position.copy(start).lerp(end, 0.5);
-  bar.rotation.y = -Math.atan2(end.z - start.z, end.x - start.x);
-  group.add(bar);
-  [0.14, 0.86].forEach((f) => {
-    const dot = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.03, 14), new THREE.MeshBasicMaterial({ color }));
-    dot.position.copy(start).lerp(end, f); group.add(dot);
-  });
+  bar(group, path[2], path[3], color, online ? 0.9 : 0.55, 0.06);
+  dot(group, path[2], color); dot(group, path[3], color, 0.06);
   const pulse = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.04, 16), new THREE.MeshBasicMaterial({ color: 0xffffff }));
   pulse.visible = false;
   linkGroup.add(group); linkGroup.add(pulse);
-  rec.link = group; rec.pulse = pulse; rec.start = start; rec.end = end;
+  const lengths = path.slice(1).map((p, i) => p.distanceTo(path[i]));
+  rec.link = group; rec.pulse = pulse; rec.path = path; rec.lengths = lengths; rec.total = lengths.reduce((a, b) => a + b, 0);
+}
+function pointAt(rec, u) {
+  let d = u * rec.total;
+  for (let i = 0; i < rec.lengths.length; i++) {
+    if (d <= rec.lengths[i] || i === rec.lengths.length - 1) return rec.pulse.position.lerpVectors(rec.path[i], rec.path[i + 1], Math.min(1, d / (rec.lengths[i] || 1)));
+    d -= rec.lengths[i];
+  }
 }
 
 function applyState(rec) {
@@ -305,12 +329,11 @@ function applyState(rec) {
 function setScene(payload) {
   info = payload.info || {};
   const incoming = payload.nodes || [];
-  nodeScale = Math.max(0.68, Math.min(1, 1.3 - incoming.length * 0.045));
+  arrange(incoming);
+  buildBus();
   const seen = new Set();
-  const radii = new Set();
   incoming.forEach((data) => {
     seen.add(data.mac);
-    radii.add(Math.round(data.radius * 1000) / 1000);
     let rec = nodes.get(data.mac);
     if (!rec || rec.data.kind !== data.kind) {
       if (rec) disposeNode(rec);
@@ -319,34 +342,32 @@ function setScene(payload) {
       rec.born = performance.now() + nodes.size * 40;
     }
     rec.data = data;
-    placeOnRing(rec, data);
+    const spot = layout.places.get(data.mac);
+    rec.group.position.set(spot.x, 0, spot.z);
     dropLink(rec);
     buildLink(rec);
     applyState(rec);
   });
   for (const [mac, rec] of nodes) if (!seen.has(mac)) { disposeNode(rec); nodes.delete(mac); }
-  setRings([...radii].sort());
   if (hub) { scene.remove(hub.group); hub.label.remove(); hub = null; }
   if (payload.router) buildHub(payload.router);
   if (selectedMac && !nodes.has(selectedMac) && !(payload.router && payload.router.mac === selectedMac)) selectedMac = "";
   updateHud();
+  resize();
 }
 
 function buildHub(data) {
   const group = new THREE.Group();
-  const plate = makePlate(3.5);
+  const plate = makePlate(3.0);
   plate.outline.material.color.set(BLUE);
   group.add(plate.slab);
   const ringMat = new THREE.LineBasicMaterial({ color: OK, transparent: true, opacity: 0.85 });
-  [1.2, 1.55].forEach((r, i) => {
+  [1.0, 1.3].forEach((r, i) => {
     const pts = Array.from({ length: 97 }, (_, k) => new THREE.Vector3(Math.cos(k / 96 * 6.2832) * r, 0.16, Math.sin(k / 96 * 6.2832) * r));
     group.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), i ? ringMat.clone() : ringMat));
   });
-  // radar sweep: a faint lime wedge that turns slowly
-  const wedge = new THREE.Mesh(new THREE.CircleGeometry(1.55, 48, 0, 0.9).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: glowLime, color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-  wedge.position.y = 0.165; group.add(wedge);
-  const model = MODELS.Router(ACCENT.Router); model.position.y = 0.14; model.scale.setScalar(0.95); group.add(model);
+  const model = MODELS.Router(ACCENT.Router); model.position.y = 0.14; model.scale.setScalar(0.9); group.add(model);
+  group.position.set(0, 0, layout.hubZ);
   const pick = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 1.8, 1.6, 16), new THREE.MeshBasicMaterial({ visible: false }));
   pick.position.y = 0.8; pick.userData.mac = data.mac; group.add(pick);
   scene.add(group);
@@ -355,7 +376,7 @@ function buildHub(data) {
   label.querySelector(".name").textContent = "Router";
   label.querySelector(".state").textContent = data.ip || "";
   label.querySelector(".state").style.color = "#b8f53c";
-  hub = { group, model, pick, label, data, wedge };
+  hub = { group, model, pick, label, data };
 }
 
 function updateHud() {
@@ -372,14 +393,14 @@ function updateHud() {
 }
 
 // ------------------------------------------------------------------- camera
-const cam = { yaw: Math.PI / 4, pitch: PITCH, zoom: 1, focus: new THREE.Vector3(0, 0.4, 0),
-  tyaw: Math.PI / 4, tpitch: PITCH, tzoom: 1, tfocus: new THREE.Vector3(0, 0.4, 0) };
+const cam = { yaw: 0, pitch: PITCH, zoom: 1, focus: new THREE.Vector3(0, 0.4, 0),
+  tyaw: 0, tpitch: PITCH, tzoom: 1, tfocus: new THREE.Vector3(0, 0.4, 0) };
 
 function fitHalfHeight() {
-  // half of the visible height that shows the whole ring, whatever the window shape is
+  // half of the visible height that shows the whole layout, whatever the window shape is
   const aspect = camera.aspect || 1;
-  const vertical = RING * 1.12 * Math.sin(PITCH) + 1.7;
-  const horizontal = (RING * 1.2) / aspect;
+  const vertical = (layout.d * Math.sin(PITCH) + 2.6) / 2 + 0.5;
+  const horizontal = (layout.w / 2 + 0.8) / aspect;
   return Math.max(vertical, horizontal);
 }
 
@@ -391,6 +412,7 @@ function resize() {
   const hh = fitHalfHeight();
   Object.assign(camera, { left: -hh * camera.aspect, right: hh * camera.aspect, top: hh, bottom: -hh });
   camera.updateProjectionMatrix();
+  cam.tfocus.set(layout.cx, 0.4, layout.cz);
 }
 new ResizeObserver(resize).observe(stage);
 
@@ -438,7 +460,7 @@ function choose(mac) {
   selectedMac = mac;
   emit("select", mac);
   const rec = nodes.get(mac);
-  cam.tfocus.copy(rec ? rec.group.position.clone().multiplyScalar(0.45).setY(0.4) : new THREE.Vector3(0, 0.4, 0));
+  cam.tfocus.copy(rec ? rec.group.position.clone().lerp(new THREE.Vector3(layout.cx, 0, layout.cz), 0.4).setY(0.4) : new THREE.Vector3(layout.cx, 0.4, layout.cz));
   cam.tzoom = rec ? 1.25 : 1;
 }
 
@@ -451,7 +473,9 @@ function project(obj, yOffset, el) {
   tmp.y += yOffset;
   tmp.project(camera);
   const w = stage.clientWidth, h = stage.clientHeight;
-  el.style.transform = `translate(-50%, 0) translate(${Math.round((tmp.x * 0.5 + 0.5) * w)}px, ${Math.round((-tmp.y * 0.5 + 0.5) * h)}px)`;
+  const unit = (w / (camera.right - camera.left)) * camera.zoom;          // pixels per scene unit
+  const k = Math.max(0.62, Math.min(1, (unit * SPACING_X * 0.94) / 170));  // keep neighbouring chips apart
+  el.style.transform = `translate(${Math.round((tmp.x * 0.5 + 0.5) * w)}px, ${Math.round((-tmp.y * 0.5 + 0.5) * h)}px) translate(-50%, 0) scale(${k.toFixed(3)})`;
   el.style.zIndex = String(Math.round((1 - tmp.z) * 1000));
 }
 
@@ -471,26 +495,24 @@ function animate(now) {
 
   if (hub) {
     hub.model.traverse((o) => { if (o.userData.blink !== undefined) o.material.color.setScalar(0.65 + 0.35 * Math.sin(t * 3 + o.userData.blink)); });
-    hub.wedge.rotation.y = -t * 0.9;
     project(hub.group, -0.8, hub.label);
     hub.label.classList.toggle("selected", selectedMac === hub.data.mac);
   }
   for (const rec of nodes.values()) {
     const age = Math.max(0, Math.min(1, (now - rec.born) / 420));
     const sel = rec.data.mac === selectedMac, hov = rec.data.mac === hoverMac;
-    rec.group.scale.set(nodeScale, nodeScale * Math.max(0.001, ease(age)), nodeScale);
+    rec.group.scale.set(1, Math.max(0.001, ease(age)), 1);
     rec.plate.outline.material.color.set(sel || hov ? 0xffffff : stateColor(rec.data));
     rec.plate.glow.material.map = rec.data.flagged ? glowCoral : rec.data.online ? glowLime : glowBlue;
     rec.plate.glow.material.opacity = (sel ? 0.5 : hov ? 0.38 : rec.data.online ? 0.2 : 0.1) + (rec.data.flagged ? 0.08 * Math.sin(t * 3) : 0);
     if (rec.data.online && !reduceMotion && rec.link) {
-      const phase = t * 0.2 + (rec.group.position.x * 0.37 + rec.group.position.z * 0.21);
-      const u = 0.14 + 0.72 * (phase - Math.floor(phase));
-      rec.pulse.position.lerpVectors(rec.start, rec.end, u); rec.pulse.visible = age >= 1;
+      const phase = t * 0.12 + rec.path[3].x * 0.05 + rec.path[3].z * 0.03;
+      pointAt(rec, phase - Math.floor(phase)); rec.pulse.visible = age >= 1;
     } else if (rec.pulse) rec.pulse.visible = false;
     rec.label.style.opacity = String(Math.min(1, age * 1.5));
     rec.label.classList.toggle("selected", sel);
     rec.label.classList.toggle("hover", hov);
-    project(rec.group, -0.62 * nodeScale, rec.label);
+    project(rec.group, -0.62, rec.label);
   }
   renderer.render(scene, camera);
 }
