@@ -55,7 +55,7 @@ It is built for beginners in cybersecurity, home-lab people and anyone who wants
 | --- | --- | --- |
 | Microsoft Defender | Available | Detections imported as events. |
 | VirusTotal | Available, optional | Reputation of a hash, only when you turn it on. |
-| **AdGuard Home** and **Pi-hole** | In progress | Browsing information from your DNS filter: device names, which sites each device asked for, what was blocked. See below. |
+| **AdGuard Home** and **Pi-hole** | Experimental | Browsing information from your DNS filter: device names, which sites each device asked for, what was blocked. See below. |
 
 ## ✨ What you can do
 
@@ -116,17 +116,16 @@ The **Mappa** tab shows the devices found by the Detect collector as a 3D scene 
 
 The map only shows who is on the network, not what each device does. The device type is an estimate based on the host name and manufacturer, and the map says so. It reads the Detect archive read-only; the collector must be running to fill it. If it is not running, the map says so and shows an **Avvia Detect** button that starts it in the background (for starting at every Windows logon see `windows/README.md`).
 
-## DNS filter integration (AdGuard Home and Pi-hole)
+## DNS filter integration (optional)
 
-If you already run a DNS filter at home, MEDUSA can import its data to add *browsing* context to what it sees on your network. It is designed to work with **AdGuard Home** and **Pi-hole v6** and is strictly **read-only**: MEDUSA never changes anything on the filter.
+MEDUSA can import data from **AdGuard Home** or **Pi-hole v6** (read-only) to get device names, the query log and block statistics, that is, *browsing* information from your DNS filter. *Experimental: covered by tests against simulated servers, not yet verified on a live installation.* Setup, from the MEDUSA folder:
 
-- **Device names**: the clients the filter knows fill in devices that have no name on the map.
-- **Query log**: which sites a device asked for, and which requests were blocked.
-- **Statistics**: total requests, percentage blocked, most requested and most blocked domains.
+```
+python -m core.dns_sinkhole --kind adguard --url http://192.168.1.2:3000 --user admin --save
+python -m core.dns_sinkhole --kind pihole  --url http://192.168.1.3 --save
+```
 
-It only sees DNS requests, so a device using a different DNS server will not appear. HTTPS certificates are always verified; plain `http` is accepted only for local addresses, and the password is never written to the settings file (system keyring, or the `MEDUSA_DNS_PASSWORD` variable).
-
-> Status: the importer is being added in a separate pull request and has not been tried on a real filter yet. This section describes what it is meant to do.
+The password goes to the system keyring if `keyring` is installed, otherwise set `MEDUSA_DNS_PASSWORD`. Plain `http` is accepted only for local addresses; HTTPS certificates are always verified.
 
 ## From your phone
 
