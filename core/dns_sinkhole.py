@@ -167,8 +167,12 @@ def http_json(method: str, url: str, headers: dict, body: Optional[dict] = None)
         with opener.open(request, timeout=TIMEOUT) as response:
             raw = response.read(MAX_BYTES + 1)
     except urllib.error.HTTPError as error:
-        if error.code in (401, 403):
-            raise IntegrationError("Accesso rifiutato: controlla utente e password.") from None
+        if error.code == 401:
+            raise IntegrationError("Accesso rifiutato (401): utente o password non corretti.") from None
+        if error.code == 403:
+            raise IntegrationError(
+                "Accesso vietato (403): non e' detto che la password sia sbagliata. AdGuard blocca "
+                "per qualche minuto dopo troppi tentativi falliti: aspetta 5-10 minuti e riprova.") from None
         raise IntegrationError(f"Il server ha risposto con errore {error.code}.") from None
     except ssl.SSLError as error:
         raise IntegrationError(
