@@ -84,16 +84,24 @@ The **Mappa** tab shows the devices found by the Detect collector as a 3D scene 
 
 The map only shows who is on the network, not what each device does. The device type is an estimate based on the host name and manufacturer, and the map says so. It reads the Detect archive read-only; the collector must be running to fill it. If it is not running, the map says so and shows an **Avvia Detect** button that starts it in the background (for starting at every Windows logon see `windows/README.md`).
 
-## DNS filter integration (optional)
+## Connect AdGuard Home or Pi-hole (optional)
 
-MEDUSA can read **AdGuard Home** or **Pi-hole v6** (read-only) to get device names, the query log and block statistics. *Experimental: covered by tests against simulated servers, not yet verified on a live installation.* Setup, from the MEDUSA folder:
+If you already use AdGuard Home or Pi-hole at home, MEDUSA can read from it to show more about what your devices do online. It only reads: it never changes anything on AdGuard or Pi-hole.
+
+What you get:
+- the names of your devices;
+- which sites each device asked for, and which were blocked;
+- totals: how many requests, and how many were blocked.
+
+This feature is experimental. It is tested with simulated servers but not yet confirmed on a real installation.
+
+To try it, run this in the MEDUSA folder (use your own address and user name):
 
 ```
-python -m core.dns_sinkhole --kind adguard --url http://192.168.1.2:3000 --user admin --save
-python -m core.dns_sinkhole --kind pihole  --url http://192.168.1.3 --save
+python -m core.dns_sinkhole --kind adguard --url http://192.168.1.2 --user admin --queries 20
 ```
 
-The password goes to the system keyring if `keyring` is installed, otherwise set `MEDUSA_DNS_PASSWORD`. Plain `http` is accepted only for local addresses; HTTPS certificates are always verified.
+For Pi-hole, use `--kind pihole` and your Pi-hole address (version 6 only). The program asks for the password, and it is never saved in a plain file. Plain `http` works only on your home network; for anything else MEDUSA requires `https` with a valid certificate.
 
 ## From your phone
 
