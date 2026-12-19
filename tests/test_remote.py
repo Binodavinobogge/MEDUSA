@@ -91,5 +91,62 @@ class RemoteTests(unittest.TestCase):
         self.assertFalse(remote.token_ok("", ""))
 
 
+
+class FakeAddress:
+    def __init__(self, address, family=2):
+        self.address, self.family = address, family
+
+
+class ServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.db = Path(self.dir.name) / "detect.sqlite3"
+        make_database(self.db)
+        self.service = remote.RemoteService(self.db, Path(self.dir.name) / "token")
+
+    def tearDown(self):
+        self.service.stop(); self.dir.cleanup()
+
+    def get(self, path, token):
+        req = urllib.request.Request(self.service.url().rstrip("/") + path, headers={"Authorization": f"Bearer {token}"})
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status
+        except urllib.error.HTTPError as error:
+            return error.code
+
+    def test_tailscale_address_detection(self):
+        from unittest import mock
+        interfaces = {"Wi-Fi": [FakeAddress("192.0.2.10")], "Tailscale": [FakeAddress("100.64.0.7")]}
+        with mock.patch("psutil.net_if_addrs", return_value=interfaces):
+            self.assertEqual(remote.tailscale_address(), "100.64.0.7")
+            self.assertEqual(remote.resolve_host("tailscale"), "100.64.0.7")
+            self.assertEqual(remote.resolve_host("0.0.0.0"), "0.0.0.0")
+        with mock.patch("psutil.net_if_addrs", return_value={"Wi-Fi": [FakeAddress("192.0.2.10")]}):
+            self.assertIsNone(remote.tailscale_address())
+            with self.assertRaises(RuntimeError):
+                remote.resolve_host("tailscale")
+
+    def test_start_stop_and_token_renewal(self):
+        self.service.start("127.0.0.1", 0)
+        self.assertTrue(self.service.running)
+        self.service.port = self.service.server.server_address[1]
+        old = self.service.token()
+        self.assertEqual(self.get("/api/status", old), 200)
+        self.service.renew_token()
+        self.assertNotEqual(self.service.token(), old)
+        self.assertEqual(self.get("/api/status", old), 401)
+        self.assertEqual(self.get("/api/status", self.service.token()), 200)
+        self.service.stop()
+        self.assertFalse(self.service.running)
+        self.assertIsNone(self.service.url())
+
+    def test_token_file_is_private(self):
+        import os, stat
+        self.service.token()
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE((Path(self.dir.name) / "token").stat().st_mode), 0o600)
+
+
 if __name__ == "__main__":
     unittest.main()
