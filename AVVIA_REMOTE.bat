@@ -10,6 +10,6 @@ if not exist ".venv\Scripts\python.exe" (
   pause
   exit /b 1
 )
-rem Per il telefono su Tailscale: aggiungi --host <indirizzo Tailscale del PC> (vedi README)
+rem Per il telefono (Tailscale): aggiungi --host tailscale (vedi README, scheda Telefono)
 ".venv\Scripts\python.exe" -m core.remote %*
 pause

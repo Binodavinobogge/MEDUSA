@@ -12,11 +12,13 @@ Safety choices:
 """
 import argparse
 import hmac
+import ipaddress
 import json
 import os
 import secrets
 import socket
 import sqlite3
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -44,6 +46,36 @@ def load_token(path: Path = TOKEN_FILE) -> str:
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         handle.write(token + "\n")
     return token
+
+
+def new_token(path: Path = TOKEN_FILE) -> str:
+    """Replace the token: every phone paired before stops working."""
+    path.unlink(missing_ok=True)
+    return load_token(path)
+
+
+def tailscale_address() -> str | None:
+    """This PC's Tailscale address (IPv4 in 100.64.0.0/10), or None when Tailscale is not active."""
+    shared = ipaddress.ip_network("100.64.0.0/10")
+    for addresses in psutil.net_if_addrs().values():
+        for item in addresses:
+            if item.family == socket.AF_INET:
+                try:
+                    if ipaddress.ip_address(item.address) in shared:
+                        return item.address
+                except ValueError:
+                    continue
+    return None
+
+
+def resolve_host(name: str) -> str:
+    """``tailscale`` means "the Tailscale address of this PC"; anything else is used as written."""
+    if name == "tailscale":
+        address = tailscale_address()
+        if address is None:
+            raise RuntimeError("Tailscale non risulta attivo su questo PC.")
+        return address
+    return name
 
 
 def token_ok(given: str | None, expected: str) -> bool:
@@ -113,8 +145,10 @@ def events_payload(database: Path, limit: int = 20) -> dict:
     return {"available": True, "events": [{k: c.get(k) for k in keys} for c in cases]}
 
 
-def make_handler(token: str, database: Path):
+def make_handler(token, database: Path):
+    """``token`` is the secret, or a function that returns the current one (so it can be renewed)."""
     meter = SpeedMeter()
+    current = token if callable(token) else (lambda: token)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "MedusaRemote"
@@ -148,7 +182,7 @@ def make_handler(token: str, database: Path):
                 return
             header = self.headers.get("Authorization", "")
             given = header[7:] if header.startswith("Bearer ") else None
-            if not token_ok(given, token):
+            if not token_ok(given, current()):
                 self.send(401, b'{"error":"token"}', "application/json")
                 return
             self.send(200, json.dumps(routes[path]()).encode(), "application/json")
@@ -158,19 +192,69 @@ def make_handler(token: str, database: Path):
     return Handler
 
 
+class RemoteService:
+    """Runs the server in a background thread, so the MEDUSA window can start and stop it.
+
+    The token is never handed out for display: the window only copies it to the clipboard.
+    """
+
+    def __init__(self, database: Path = DATABASE, token_file: Path = TOKEN_FILE):
+        self.database, self.token_file = database, token_file
+        self.server: ThreadingHTTPServer | None = None
+        self.host = self.port = None
+        self._token = None
+
+    @property
+    def running(self) -> bool:
+        return self.server is not None
+
+    def token(self) -> str:
+        if self._token is None:
+            self._token = load_token(self.token_file)
+        return self._token
+
+    def renew_token(self) -> None:
+        self._token = new_token(self.token_file)
+
+    def start(self, host: str, port: int = DEFAULT_PORT) -> None:
+        if self.server is not None:
+            return
+        address = resolve_host(host)
+        self.server = ThreadingHTTPServer((address, port), make_handler(self.token, self.database))
+        self.host, self.port = address, port
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def stop(self) -> None:
+        if self.server is not None:
+            self.server.shutdown()
+            self.server.server_close()
+            self.server = self.host = self.port = None
+
+    def url(self) -> str | None:
+        return f"http://{self.host}:{self.port}/" if self.server else None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1",
-                        help="Address to listen on. Default: only this PC. Use the private-tunnel address "
-                             "(e.g. Tailscale) or 0.0.0.0 for the home Wi-Fi.")
+                        help="Address to listen on. Default: only this PC. Use 'tailscale' for the private tunnel "
+                             "address of this PC, or 0.0.0.0 for the home Wi-Fi.")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--db", type=Path, default=DATABASE)
+    parser.add_argument("--show-token", action="store_true",
+                        help="Print the access token (by default it is not written on the screen).")
     args = parser.parse_args()
     token = load_token()
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(token, args.db.resolve()))
-    print(f"MEDUSA Remote in ascolto su http://{args.host}:{args.port}/  (sola lettura)")
-    print(f"Token di accesso: {token}")
-    print("Il token e' salvato in", TOKEN_FILE, "- non condividerlo.")
+    try:
+        host = resolve_host(args.host)
+    except RuntimeError as error:
+        parser.error(str(error))
+    server = ThreadingHTTPServer((host, args.port), make_handler(token, args.db.resolve()))
+    print(f"MEDUSA Remote in ascolto su http://{host}:{args.port}/  (sola lettura)")
+    if args.show_token:
+        print(f"Token di accesso: {token}")
+    else:
+        print("Il token di accesso e' nel file", TOKEN_FILE, "(non mostrato; usa --show-token per stamparlo).")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
