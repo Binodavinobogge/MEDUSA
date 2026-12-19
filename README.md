@@ -86,7 +86,7 @@ The map only shows who is on the network, not what each device does. The device 
 
 ## DNS filter integration (optional)
 
-MEDUSA can read **AdGuard Home** or **Pi-hole v6** (read-only) to get device names, the query log and block statistics. Setup, from the MEDUSA folder:
+MEDUSA can read **AdGuard Home** or **Pi-hole v6** (read-only) to get device names, the query log and block statistics. *Experimental: covered by tests against simulated servers, not yet verified on a live installation.* Setup, from the MEDUSA folder:
 
 ```
 python -m core.dns_sinkhole --kind adguard --url http://192.168.1.2:3000 --user admin --save
