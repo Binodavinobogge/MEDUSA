@@ -84,6 +84,17 @@ The **Mappa** tab shows the devices found by the Detect collector as a 3D scene 
 
 The map only shows who is on the network, not what each device does. The device type is an estimate based on the host name and manufacturer, and the map says so. It reads the Detect archive read-only; the collector must be running to fill it. If it is not running, the map says so and shows an **Avvia Detect** button that starts it in the background (for starting at every Windows logon see `windows/README.md`).
 
+## DNS filter integration (optional)
+
+MEDUSA can read **AdGuard Home** or **Pi-hole v6** (read-only) to get device names, the query log and block statistics. *Experimental: covered by tests against simulated servers, not yet verified on a live installation.* Setup, from the MEDUSA folder:
+
+```
+python -m core.dns_sinkhole --kind adguard --url http://192.168.1.2:3000 --user admin --save
+python -m core.dns_sinkhole --kind pihole  --url http://192.168.1.3 --save
+```
+
+The password goes to the system keyring if `keyring` is installed, otherwise set `MEDUSA_DNS_PASSWORD`. Plain `http` is accepted only for local addresses; HTTPS certificates are always verified.
+
 ## From your phone
 
 **MEDUSA Remote** is a small read-only web page served by your PC. From your phone you see the PC (CPU, memory, disk,
