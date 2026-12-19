@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🪼 MEDUSA
+# MEDUSA
 
 ### The SOC in your living room.
 
@@ -22,7 +22,7 @@ Windows · Python · PySide6 · psutil · SQLite
 - **Network administrator**: who is on my network, which devices are new, which ports are open, which programs are talking to the Internet.
 - **Cybersecurity analyst**: which events deserve attention, what evidence backs them, and what to do next.
 
-It is built for beginners in cybersecurity, home-lab people and anyone who wants to learn how a Security Operations Center (SOC) works by practising on a network they own. Everything runs on your machine: no cloud account, no agent to install on other devices.
+It is made for beginners in cybersecurity and for anyone who wants to learn how a Security Operations Center (SOC) works, by practising on a network they own. Everything runs on your machine: no cloud account, no agent to install on other devices.
 
 > **Observe. Detect. Investigate. Respond.** The same loop a SOC runs, scaled down to your home.
 
@@ -43,7 +43,7 @@ It is built for beginners in cybersecurity, home-lab people and anyone who wants
 
 ## What MEDUSA is, and what it is not
 
-- It is a **local network and security monitor** with a small, readable event store. You can compare it to a *very light SIEM for a home*: it collects and organises events from your own machines, and it does not replace an enterprise SIEM.
+- It is a **local network and security monitor** with a small, readable event store. Think of it as a very small SIEM for a home: it collects and sorts events from your own machines. It does not replace a professional SIEM.
 - It is **not an antivirus**. The file monitor does not judge whether a file is malicious; it records facts (hash, signature, origin, folder). Detection stays with Microsoft Defender.
 - The network inventory sees **who is present**, not what each device does, and the device type is an estimate you can correct.
 - It is **not a firewall or an intrusion prevention system**. Prevention is deliberately postponed.
@@ -57,20 +57,20 @@ It is built for beginners in cybersecurity, home-lab people and anyone who wants
 | VirusTotal | Available, optional | Reputation of a hash, only when you turn it on. |
 | **AdGuard Home** and **Pi-hole** | Experimental | Browsing information from your DNS filter: device names, which sites each device asked for, what was blocked. See below. |
 
-## ✨ What you can do
+## What you can do
 
-| | Feature | What it gives you |
-| --- | --- | --- |
-| 🔌 | Service monitoring | Dedicated views for HTTPS, DNS, SMB, RDP, and SSH. |
-| 🔎 | Complete socket inventory | Browse the TCP/UDP IPv4/IPv6 sockets visible to MEDUSA, beyond the five monitored services. |
-| 🧩 | Process details | Identify process names, PIDs, connection states, and local/remote endpoints. |
-| 📡 | Live traffic | Follow your PC’s download and upload rates. |
-| 🕒 | Recent activity | See newly observed connections on the monitored services over the last 60 seconds. |
-| 🌐 | Public and local IP | Check your local address and the public IP observed by an external service. |
-| 🎯 | Interactive radar | Select an endpoint to inspect its associated connection. |
-| 🗺️ | Network map | The router in the centre and the devices of your local network around it, grouped by type, with new devices flagged. |
-| 🛑 | Connection controls | Close supported connections or terminate selected processes after confirmation. |
-| 🪼 | Desktop widget | Keep only active monitored services visible in a compact panel. |
+| Feature | What it gives you |
+| --- | --- |
+| Service monitoring | Dedicated views for HTTPS, DNS, SMB, RDP, and SSH. |
+| Complete socket inventory | Browse the TCP/UDP IPv4/IPv6 sockets visible to MEDUSA, beyond the five monitored services. |
+| Process details | Identify process names, PIDs, connection states, and local/remote endpoints. |
+| Live traffic | Follow your PC’s download and upload rates. |
+| Recent activity | See newly observed connections on the monitored services over the last 60 seconds. |
+| Public and local IP | Check your local address and the public IP observed by an external service. |
+| Interactive radar | Select an endpoint to inspect its associated connection. |
+| Network map | The router in the centre and the devices of your local network around it, grouped by type, with new devices flagged. |
+| Connection controls | Close supported connections or terminate selected processes after confirmation. |
+| Desktop widget | Keep only active monitored services visible in a compact panel. |
 
 ### Monitored services
 
@@ -88,11 +88,11 @@ Need more detail? Open **Tutte le porte** to explore other ports, filter by prot
 
 Click **Diventa widget** to switch to a compact desktop panel.
 
-- 📍 Starts at the bottom-right of the available screen area.
-- 🖱️ Drag the MEDUSA header to place it wherever you prefer.
-- 🟢 Shows only active monitored services, with ports and connection counts.
-- ↗️ Click **Apri** to return to the full window.
-- 📌 Use **PIN** in the full interface to keep MEDUSA on top.
+- Starts at the bottom-right of the available screen area.
+- Drag the MEDUSA header to place it wherever you prefer.
+- Shows only active monitored services, with ports and connection counts.
+- Click **Apri** to return to the full window.
+- Use **PIN** in the full interface to keep MEDUSA on top.
 
 The widget covers the five monitored services; the full socket inventory remains available in the main window. Monitoring continues while hidden radar and traffic animations are suspended.
 
@@ -101,8 +101,8 @@ The widget covers the five monitored services; the full socket inventory remains
 Click a radar point to open its connection details. Hover over the central jellyfish to see public and local IP information, or click it for quick actions:
 
 - **Copy public IP** when available.
--  **Refresh public IP** after a network or VPN change.
--  **Become a widget** without returning to the sidebar.
+- **Refresh public IP** after a network or VPN change.
+- **Become a widget** without returning to the sidebar.
 
 With the radar focused, press **Enter** or **Space** to open the mascot menu. Use the left/right arrow keys to select endpoints.
 
@@ -116,16 +116,24 @@ The **Mappa** tab shows the devices found by the Detect collector as a 3D scene 
 
 The map only shows who is on the network, not what each device does. The device type is an estimate based on the host name and manufacturer, and the map says so. It reads the Detect archive read-only; the collector must be running to fill it. If it is not running, the map says so and shows an **Avvia Detect** button that starts it in the background (for starting at every Windows logon see `windows/README.md`).
 
-## DNS filter integration (optional)
+## Connect AdGuard Home or Pi-hole (optional)
 
-MEDUSA can import data from **AdGuard Home** or **Pi-hole v6** (read-only) to get device names, the query log and block statistics, that is, *browsing* information from your DNS filter. *Experimental: covered by tests against simulated servers, not yet verified on a live installation.* Setup, from the MEDUSA folder:
+If you already use AdGuard Home or Pi-hole at home, MEDUSA can read from it to show more about what your devices do online. It only reads: it never changes anything on AdGuard or Pi-hole.
+
+What you get:
+- the names of your devices;
+- which sites each device asked for, and which were blocked;
+- totals: how many requests, and how many were blocked.
+
+This feature is experimental. It is tested with simulated servers but not yet confirmed on a real installation.
+
+To try it, run this in the MEDUSA folder (use your own address and user name):
 
 ```
-python -m core.dns_sinkhole --kind adguard --url http://192.168.1.2:3000 --user admin --save
-python -m core.dns_sinkhole --kind pihole  --url http://192.168.1.3 --save
+python -m core.dns_sinkhole --kind adguard --url http://192.168.1.2 --user admin --queries 20
 ```
 
-The password goes to the system keyring if `keyring` is installed, otherwise set `MEDUSA_DNS_PASSWORD`. Plain `http` is accepted only for local addresses; HTTPS certificates are always verified.
+For Pi-hole, use `--kind pihole` and your Pi-hole address (version 6 only). The program asks for the password, and it is never saved in a plain file. Plain `http` works only on your home network; for anything else MEDUSA requires `https` with a valid certificate.
 
 ## From your phone
 
@@ -163,7 +171,7 @@ Download and extract the project, or clone this repository. Open PowerShell in t
 You can also double-click the launcher. On first launch, it creates a local `.venv` and installs the dependencies. Subsequent launches reuse that environment.
 
 <details>
-<summary>🛠️ Manual installation</summary>
+<summary>Manual installation</summary>
 
 ```powershell
 py -3 -m venv .venv
@@ -211,10 +219,10 @@ Window preferences are stored locally. Connection history is not saved as a pers
 
 | Indicator | Meaning |
 | --- | --- |
-| 🟢 Green | Active connections on the service. |
-| 🟡 Yellow | Listening sockets without active remote connections. |
-| 🔵 Muted blue | Inactive service. |
-| 🔴 Red | Monitoring error or outdated data—not a threat verdict. |
+|  Green | Active connections on the service. |
+|  Yellow | Listening sockets without active remote connections. |
+|  Muted blue | Inactive service. |
+|  Red | Monitoring error or outdated data—not a threat verdict. |
 
 **Active connections** counts established TCP connections across the PC. **New / 60 s** covers the five monitored services and initially includes connections already present at launch. These totals need not match the sum of the service rows.
 
@@ -222,12 +230,12 @@ Window preferences are stored locally. Connection history is not saved as a pers
 
 A listening port is **not necessarily reachable from the Internet**. Visibility depends on operating-system permissions; external reachability also depends on firewalls, routing, and NAT. UDP sockets may not expose a remote destination.
 
-## 🛠️ Built with
+## Built with
 
 **Python** powers the application, **PySide6** provides the native interface, and **psutil** supplies system and network observations. Network collection runs separately from the GUI to keep the interface responsive.
 
 <details>
-<summary>🧪 Run the tests</summary>
+<summary>Run the tests</summary>
 
 From the project folder:
 
@@ -245,7 +253,7 @@ MEDUSA is actively developed as an approachable **home security operations tool*
 
 It is not an antivirus, a firewall or an intrusion prevention system. Animations and status indicators describe activity and monitoring conditions; they do not classify connections as malicious. Use it only on networks and PCs you own or administer.
 
-💬 Found a bug or have an idea? Open an issue with the steps to reproduce it, your Windows/Python versions, and a screenshot if useful. Redact addresses or other sensitive details before sharing.
+ Found a bug or have an idea? Open an issue with the steps to reproduce it, your Windows/Python versions, and a screenshot if useful. Redact addresses or other sensitive details before sharing.
 
 ---
 
