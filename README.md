@@ -84,22 +84,16 @@ The **Mappa** tab shows the devices found by the Detect collector as a 3D scene 
 
 The map only shows who is on the network, not what each device does. The device type is an estimate based on the host name and manufacturer, and the map says so. It reads the Detect archive read-only; the collector must be running to fill it. If it is not running, the map says so and shows an **Avvia Detect** button that starts it in the background (for starting at every Windows logon see `windows/README.md`).
 
-## DNS filter integration (AdGuard Home and Pi-hole)
+## DNS filter integration (optional)
 
-If you already run a DNS filter at home, MEDUSA can read it to add *browsing* context to what it sees on your network. It works with **AdGuard Home** and **Pi-hole v6**, and it is strictly **read-only**: MEDUSA never changes anything on the filter.
-
-- **Device names**: the clients the filter knows fill in devices that have no name on the map.
-- **Query log**: which sites a device asked for, and which requests were blocked.
-- **Statistics**: total requests, percentage blocked, most requested and most blocked domains.
-
-It only sees DNS requests, so a device using a different DNS server will not appear. HTTPS certificates are always verified; plain `http` is accepted only for local addresses, and the password is never written to the settings file (system keyring, or the `MEDUSA_DNS_PASSWORD` variable).
-
-Try it from the command line:
+MEDUSA can read **AdGuard Home** or **Pi-hole v6** (read-only) to get device names, the query log and block statistics. Setup, from the MEDUSA folder:
 
 ```
-python -m core.dns_sinkhole --kind adguard --url http://192.168.1.2:3000 --user admin --queries 20
-python -m core.dns_sinkhole --kind pihole  --url http://192.168.1.3
+python -m core.dns_sinkhole --kind adguard --url http://192.168.1.2:3000 --user admin --save
+python -m core.dns_sinkhole --kind pihole  --url http://192.168.1.3 --save
 ```
+
+The password goes to the system keyring if `keyring` is installed, otherwise set `MEDUSA_DNS_PASSWORD`. Plain `http` is accepted only for local addresses; HTTPS certificates are always verified.
 
 ## From your phone
 
