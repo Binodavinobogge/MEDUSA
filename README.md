@@ -141,15 +141,20 @@ For Pi-hole, use `--kind pihole` and your Pi-hole address (version 6 only). The 
 traffic, connections), the devices on your network and the latest events. It cannot close connections or stop
 processes: it only reads.
 
-1. Start it on the PC: double-click `AVVIA_REMOTE.bat` (or `python -m core.remote`). It prints an access **token**
-   and stores it in `~/.medusa/remote_token`. Keep the collector (`core.detect`) running to have devices and events.
-2. By default it listens **only on the PC itself**. To reach it from the phone, choose one way:
-   - **Away from home (recommended):** install [Tailscale](https://tailscale.com) on the PC and the phone, then run
-     `python -m core.remote --host <PC Tailscale address>`. The traffic is encrypted end to end and no port is opened
-     on your router.
-   - **Same home Wi-Fi only:** `python -m core.remote --host 0.0.0.0`, then open `http://<PC address>:8765/`.
-     On plain Wi-Fi the connection is not encrypted: do not use this on shared networks.
-3. Open the address on the phone, paste the token once, and add the page to the Home Screen if you like.
+**The easy way, inside MEDUSA:** open the **Telefono** page. It explains the steps and has the buttons:
+
+1. Install [Tailscale](https://tailscale.com) (free) on the PC and on the phone and sign in with the same account.
+   It builds a private, encrypted network between your own devices: no port is opened on your router.
+2. In MEDUSA, **Telefono → Avvia**. MEDUSA listens only on the PC's Tailscale address.
+3. **Copia token**, open the address on the phone (**Copia indirizzo**) and paste the token the first time.
+   The token is never written on screen: it is copied to the clipboard, which is cleared after a minute.
+   **Nuovo token** invalidates every phone paired so far.
+
+**From the command line** (same result, no window): `python -m core.remote --host tailscale`, or double-click
+`AVVIA_REMOTE.bat`. The token lives in `~/.medusa/remote_token` and is not printed unless you pass `--show-token`.
+For the home Wi-Fi only you can use `--host 0.0.0.0`; on plain Wi-Fi the connection is not encrypted, so avoid it on
+shared networks. Without `--host` it listens only on the PC itself. Keep the collector (`core.detect`) running to have
+devices and events.
 
 Never forward the port on your router to the Internet, and never share the token.
 

@@ -20,6 +20,7 @@ from core.network_worker import NetworkWorker
 from core.public_ip import PublicIPLookup
 from core.connection_control import target_from_row, close_connection, process_target_from_row, terminate_process, is_admin, ADMIN_REQUIRED
 from ui.map_view import MapView
+from ui.remote_section import RemoteSection
 from ui.network_map import NetworkMap
 from ui.graphics import Radar, Jellyfish, TrafficChart, StatusLamp, speed, ASSET
 
@@ -626,7 +627,9 @@ class MedusaWidget(QWidget):
         self.cases_tab.clicked.connect(self.show_cases_view)
         self.map_tab = QPushButton('Mappa')
         self.map_tab.clicked.connect(self.show_map_view)
-        for button in (self.map_tab,self.services_tab,self.ports_tab,self.cases_tab):
+        self.phone_tab = QPushButton('Telefono')
+        self.phone_tab.clicked.connect(self.show_phone_view)
+        for button in (self.map_tab,self.services_tab,self.ports_tab,self.cases_tab,self.phone_tab):
             button.setCheckable(True);button.setAutoExclusive(True);button.setObjectName('navButton');button.setMinimumHeight(39);navbox.addWidget(button)
         self.map_tab.setChecked(True);side.addWidget(nav)
         self.services_tab.clicked.connect(lambda:self.show_port_view(False));self.ports_tab.clicked.connect(lambda:self.show_port_view(True))
@@ -668,6 +671,9 @@ class MedusaWidget(QWidget):
         self.cases = CasesSection()
         body.addWidget(self.cases)
         self.cases.hide()
+        self.phone = RemoteSection()
+        body.addWidget(self.phone)
+        self.phone.hide()
         self.network_map = MapSection()
         body.addWidget(self.network_map)
         self.services_group=QFrame();self.services_group.setObjectName('servicesGroup');sg=layout(self.services_group,margins=(14,6,14,6),spacing=0)
@@ -759,6 +765,7 @@ class MedusaWidget(QWidget):
             self.inventory.table.setFixedHeight(max(120,min(460,self.height()-340)))
     def show_port_view(self,all_ports):
         self.heading.show()
+        self.phone.hide()
         self.cases.hide()
         self.network_map.hide()
         self.inventory.setVisible(all_ports)
@@ -768,6 +775,7 @@ class MedusaWidget(QWidget):
         self.page_title.setText('Tutte le porte' if all_ports else 'Attività di rete')
         self.page_caption.setText('Porte locali, programmi e indirizzi associati.' if all_ports else 'Connessioni e processi del tuo PC, in tempo reale.')
     def show_map_view(self):
+        self.phone.hide()
         self.inventory.hide()
         self.radar_section.hide()
         self.services_group.hide()
@@ -780,6 +788,7 @@ class MedusaWidget(QWidget):
         self.scroll.verticalScrollBar().setValue(0)
     def show_cases_view(self):
         self.heading.show()
+        self.phone.hide()
         self.network_map.hide()
         self.inventory.hide()
         self.radar_section.hide()
@@ -789,6 +798,20 @@ class MedusaWidget(QWidget):
         self.page_caption.setText('Eventi registrati da MEDUSA Detect.')
         self.cases.refresh()
         self.cases.show()
+        self.scroll.verticalScrollBar().setValue(0)
+
+    def show_phone_view(self):
+        self.heading.show()
+        self.network_map.hide()
+        self.inventory.hide()
+        self.radar_section.hide()
+        self.services_group.hide()
+        self.traffic.hide()
+        self.cases.hide()
+        self.page_title.setText('Telefono')
+        self.page_caption.setText('Vedi lo stato del PC e della rete dal telefono, in sola lettura.')
+        self.phone.refresh()
+        self.phone.show()
         self.scroll.verticalScrollBar().setValue(0)
 
     def set_compact(self,compact):
@@ -945,7 +968,7 @@ class MedusaWidget(QWidget):
                 if self.radar.isVisible() and not self.radar.paused:self.radar.timer.start()
                 if self.chart.isVisible() and not self.chart.paused:self.chart.timer.start()
     def closeEvent(self,event):
-        self.ip_lookup.stop()
+        self.ip_lookup.stop();self.phone.stop()
         self.settings.setValue('geometry',self._dashboard_geometry if self.compact_button.isChecked() and self._dashboard_geometry else self.saveGeometry())
         if (self.worker and self.worker.isRunning()) or (self.disconnect_job and self.disconnect_job.isRunning()):
             self.closing=True
