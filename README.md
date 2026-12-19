@@ -2,12 +2,12 @@
 
 # 🪼 MEDUSA
 
-### Your network, within reach.
+### The SOC in your living room.
 
-**A desktop network observer for Windows.**  
-See your connections. Understand your traffic. Take action.
+**A defensive cybersecurity workbench for your home network and your PCs.**  
+Watch your network, investigate what happens on it, and work like a SOC analyst, at home.
 
-Windows · Python · PySide6 · psutil
+Windows · Python · PySide6 · psutil · SQLite
 
 **v0.4.2 · In development**
 
@@ -15,15 +15,47 @@ Windows · Python · PySide6 · psutil
 
 ---
 
-What is MEDUSA?
+## What is MEDUSA?
 
-**MEDUSA** puts your PC’s network activity within easy reach.
+**MEDUSA** is a local monitoring and security tool for people who want to *see* what happens on their own network. Run it at home and you can take two roles that normally belong to a company's security team:
 
-Keep it on your desktop to quickly check which applications are connected, where they are connecting, and which ports are listening. Inspect a connection, close a supported session, or terminate its process directly from the interface.
+- **Network administrator**: who is on my network, which devices are new, which ports are open, which programs are talking to the Internet.
+- **Cybersecurity analyst**: which events deserve attention, what evidence backs them, and what to do next.
 
-A deep teal-to-slate theme, an interactive radar, and an animated jellyfish give MEDUSA its own identity. When you only need a quick glance, turn it into a small, movable desktop widget.
+It is built for beginners in cybersecurity, home-lab people and anyone who wants to learn how a Security Operations Center (SOC) works by practising on a network they own. Everything runs on your machine: no cloud account, no agent to install on other devices.
 
-> **A clearer view of what moves beneath your network.**
+> **Observe. Detect. Investigate. Respond.** The same loop a SOC runs, scaled down to your home.
+
+## The SOC loop, at home
+
+| Step | What MEDUSA does | Where |
+| --- | --- | --- |
+| **Observe** | A collector (`core/detect.py`) runs on its own, even with the window closed, and records connections, listening ports, devices on the LAN and new files into a local SQLite archive. | `~/.medusa/detect.sqlite3` |
+| **Detect** | Something new or unusual opens an *event*: a new device (MAC never seen), a new listening port, a new interesting file, a Microsoft Defender detection. | **Eventi** tab |
+| **Investigate** | Each event shows the evidence in plain words: process, addresses, SHA-256, digital signature, whether the file came from the Internet, vendor of the device, first and last sighting. | **Eventi** and **Mappa** tabs |
+| **Respond** | Closing a connection or stopping a process is always **manual and asks for confirmation**. MEDUSA runs in *Detect* mode: it observes and records, it never acts by itself. | Buttons in the main window |
+
+## Two ways to use it
+
+**As a network administrator**, open the **Mappa** tab: the router in the centre, your devices around it grouped by type, new or unseen ones flagged. Add the radar and the socket inventory to see which program talks to which address and port.
+
+**As a cybersecurity analyst**, open the **Eventi** tab: review what the collector recorded, read the evidence, decide whether it is normal, and keep the history in the archive. Defender detections are imported next to MEDUSA's own events so you have one timeline. VirusTotal lookups are optional and off by default; they send only the indicator needed (for example a file hash).
+
+## What MEDUSA is, and what it is not
+
+- It is a **local network and security monitor** with a small, readable event store. You can compare it to a *very light SIEM for a home*: it collects and organises events from your own machines, and it does not replace an enterprise SIEM.
+- It is **not an antivirus**. The file monitor does not judge whether a file is malicious; it records facts (hash, signature, origin, folder). Detection stays with Microsoft Defender.
+- The network inventory sees **who is present**, not what each device does, and the device type is an estimate you can correct.
+- It is **not a firewall or an intrusion prevention system**. Prevention is deliberately postponed.
+- The optional AI agent uses **read-only** tools. If the model is offline, the collector keeps collecting.
+
+## Integrations
+
+| Source | Status | What it adds |
+| --- | --- | --- |
+| Microsoft Defender | Available | Detections imported as events. |
+| VirusTotal | Available, optional | Reputation of a hash, only when you turn it on. |
+| **AdGuard Home** and **Pi-hole** | In progress | Browsing information from your DNS filter: device names, which sites each device asked for, what was blocked. See below. |
 
 ## ✨ What you can do
 
@@ -83,6 +115,18 @@ The **Mappa** tab shows the devices found by the Detect collector as a 3D scene 
 ![Network map](preview/mappa-rete.png)
 
 The map only shows who is on the network, not what each device does. The device type is an estimate based on the host name and manufacturer, and the map says so. It reads the Detect archive read-only; the collector must be running to fill it. If it is not running, the map says so and shows an **Avvia Detect** button that starts it in the background (for starting at every Windows logon see `windows/README.md`).
+
+## DNS filter integration (AdGuard Home and Pi-hole)
+
+If you already run a DNS filter at home, MEDUSA can import its data to add *browsing* context to what it sees on your network. It is designed to work with **AdGuard Home** and **Pi-hole v6** and is strictly **read-only**: MEDUSA never changes anything on the filter.
+
+- **Device names**: the clients the filter knows fill in devices that have no name on the map.
+- **Query log**: which sites a device asked for, and which requests were blocked.
+- **Statistics**: total requests, percentage blocked, most requested and most blocked domains.
+
+It only sees DNS requests, so a device using a different DNS server will not appear. HTTPS certificates are always verified; plain `http` is accepted only for local addresses, and the password is never written to the settings file (system keyring, or the `MEDUSA_DNS_PASSWORD` variable).
+
+> Status: the importer is being added in a separate pull request and has not been tried on a real filter yet. This section describes what it is meant to do.
 
 ## From your phone
 
@@ -198,9 +242,9 @@ Offline tests cover monitoring, socket inventories, identity checks, action hand
 
 ## Project status
 
-MEDUSA is actively being developed as an approachable **network visibility and control tool**—useful for quick desktop checks and for learning how a PC communicates.
+MEDUSA is actively developed as an approachable **home security operations tool**: useful for keeping an eye on your network, and for learning how monitoring, detection and investigation fit together.
 
-It is not an antivirus, firewall, or intrusion detection system. Animations and status indicators describe activity and monitoring conditions; they do not classify connections as malicious.
+It is not an antivirus, a firewall or an intrusion prevention system. Animations and status indicators describe activity and monitoring conditions; they do not classify connections as malicious. Use it only on networks and PCs you own or administer.
 
 💬 Found a bug or have an idea? Open an issue with the steps to reproduce it, your Windows/Python versions, and a screenshot if useful. Redact addresses or other sensitive details before sharing.
 
@@ -208,8 +252,8 @@ It is not an antivirus, firewall, or intrusion detection system. Animations and 
 
 <div align="center">
 
-### Observe. Understand. React.
+### Observe. Detect. Investigate. Respond.
 
-*Something is always moving beneath the surface.*
+*Your home network deserves a SOC too.*
 
 </div>
