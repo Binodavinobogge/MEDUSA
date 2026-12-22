@@ -1,11 +1,12 @@
-// MEDUSA network map: a dark, sober 3D scene made with three.js, plus a column of cards.
+// MEDUSA network map: a small 3D house seen from above, with every device in a room.
 //
-// Each device is a small 3D model (monitor, phone, TV, printer...) in aluminium, graphite and dark
-// glass, standing directly on a slate platform, laid out in rows below the router. Floating panels
-// show the real numbers of the network. A light bloom pass makes only screens and LEDs glow.
+// The house is a cut-away model (low front walls, like a doll's house) in MEDUSA's night blue.
+// The router sits in the living room; every other device stands in the room MEDUSA guesses for
+// it from its kind (core/network_map.py, ROOM_CHOICES). Thin arcs carry the traffic from the
+// router to each device. On the right, a column of cards lists the rooms and the devices.
 //
 // The page is driven from Python through `window.MedusaMap`:
-//   MedusaMap.setScene(payload)   payload: {info, router, nodes: [{mac, name, kind, ip, ...}]}
+//   MedusaMap.setScene(payload)   payload: {info, router, nodes: [{mac, name, kind, ip, room, ...}]}
 //   MedusaMap.setMessage(text)    shown when there is nothing to draw
 //   MedusaMap.select(mac)         select a device from outside ("" clears)
 // Events go back to Python as console lines that start with "MEDUSA:" (see ui/map_web.py).
@@ -18,14 +19,8 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 
 const ONLINE = 0x34c77b, OFFLINE = 0x8a94a3, FLAGGED = 0xe5484d, ACCENT = 0x5cc8ff;
-// Muted tints for the bars of the "per tipo" panel.
-const KIND_COLOR = {
-  Router: 0x5cc8ff, PC: 0x4aa8ff, Telefono: 0x7f9cff, Tablet: 0x8fa6c7, TV: 0x6fb0d9,
-  Stampante: 0x6fc2a6, "Assistente vocale": 0x79b8c9, "Dispositivo smart": 0xc9b27a, Sconosciuto: 0x8a94a3,
-};
-const KIND_ORDER = ["PC", "Telefono", "Tablet", "TV", "Stampante", "Assistente vocale", "Dispositivo smart", "Sconosciuto"];
-const SPACING_X = 3.3, SPACING_Z = 3.1, HUB_GAP = 3.8;
-const PITCH = 0.62, YAW = 0.62;
+const PITCH = 0.86, YAW = 0.5;
+const SCALE = 1.15;   // size of the device models inside the rooms
 const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const emit = (kind, value = "") => console.log(`MEDUSA:${kind}:${value}`);
 const hex = (n) => "#" + n.toString(16).padStart(6, "0");
@@ -42,38 +37,37 @@ try {
 }
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.setClearColor(0x081631, 1);
+renderer.setClearColor(0x071328, 1);
 stage.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x081631);
-scene.fog = new THREE.Fog(0x081631, 40, 75);
+scene.background = new THREE.Color(0x071328);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.5;
+scene.environmentIntensity = 0.45;
 const camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 1, 100);   // tight depth range: no z-fighting
 
 let composer = null, bloom = null;
 try {
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.35, 0.3, 1.1);
+  bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.4, 0.3, 1.05);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 } catch (error) {
   composer = null;   // no bloom: the scene still draws, just without the glow
 }
 
-scene.add(new THREE.HemisphereLight(0xd8ecff, 0x081631, 0.9));
-const key = new THREE.DirectionalLight(0xffffff, 1.5);
-key.position.set(-6, 12, 8);
+scene.add(new THREE.HemisphereLight(0xd8ecff, 0x0a1a33, 0.8));
+const key = new THREE.DirectionalLight(0xffffff, 1.6);
+key.position.set(-7, 14, 9);
 key.castShadow = true;
 key.shadow.mapSize.set(2048, 2048);
-Object.assign(key.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 50 });
+Object.assign(key.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 50 });
 key.shadow.radius = 4; key.shadow.bias = -0.0004;
 scene.add(key);
-const rim = new THREE.DirectionalLight(0x6fd6ff, 0.8);
-rim.position.set(8, 5, -8);
+const rim = new THREE.DirectionalLight(0x6fd6ff, 0.7);
+rim.position.set(9, 6, -8);
 scene.add(rim);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -90,36 +84,156 @@ const radial = canvasTexture(128, 128, (g, w) => {
   r.addColorStop(0, "rgba(255,255,255,0.85)"); r.addColorStop(0.4, "rgba(255,255,255,0.25)"); r.addColorStop(1, "rgba(255,255,255,0)");
   g.fillStyle = r; g.fillRect(0, 0, w, w);
 });
-
 function rrect(g, x, y, w, h, r) {
   g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
   g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
+// Floors: wooden planks for the living spaces, tiles for kitchen, bathroom and hall.
+function floorTexture(base, pattern) {
+  const t = canvasTexture(256, 256, (g, w, h) => {
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    g.strokeStyle = "rgba(160,200,255,0.10)"; g.lineWidth = 2;
+    if (pattern === "tiles") {
+      for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(i * 64, 0); g.lineTo(i * 64, h); g.moveTo(0, i * 64); g.lineTo(w, i * 64); g.stroke(); }
+    } else {
+      for (let i = 0; i <= 8; i++) {
+        g.beginPath(); g.moveTo(0, i * 32); g.lineTo(w, i * 32); g.stroke();
+        const off = (i * 97) % 256; g.beginPath(); g.moveTo(off, i * 32); g.lineTo(off, i * 32 + 32); g.stroke();
+      }
+      g.fillStyle = "rgba(255,255,255,0.025)"; for (let i = 0; i < 8; i += 2) g.fillRect(0, i * 32, w, 32);
+    }
+  });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
 
-// -------------------------------------------------------------------- platform
-const platform = new THREE.Group(); scene.add(platform);
-function roundedLoop(w, d, r, y) {
-  const s = new THREE.Shape();
-  s.moveTo(-w / 2 + r, -d / 2); s.lineTo(w / 2 - r, -d / 2); s.quadraticCurveTo(w / 2, -d / 2, w / 2, -d / 2 + r);
-  s.lineTo(w / 2, d / 2 - r); s.quadraticCurveTo(w / 2, d / 2, w / 2 - r, d / 2); s.lineTo(-w / 2 + r, d / 2);
-  s.quadraticCurveTo(-w / 2, d / 2, -w / 2, d / 2 - r); s.lineTo(-w / 2, -d / 2 + r); s.quadraticCurveTo(-w / 2, -d / 2, -w / 2 + r, -d / 2);
-  return new THREE.BufferGeometry().setFromPoints(s.getPoints(8).map((p) => new THREE.Vector3(p.x, y, p.y)));
+// ------------------------------------------------------------------- the house
+// x grows to the right, z towards the viewer. The house spans x -8..8, z -5.5..5.5.
+// `slots` are the free spots of a room, best first: [x, z, height of the surface].
+const ROOMS = {
+  Soggiorno: { x0: -8, x1: 1, z0: 0, z1: 5.5, floor: "#122b52", pattern: "planks",
+    slots: [[-3.6, 0.5, 0.3], [-3.6, 2.6, 0.32], [-0.2, 1.1, 0], [-6.6, 4.3, 0], [-0.2, 4.6, 0], [-5.8, 3.0, 0]] },
+  Cucina: { x0: 1, x1: 5.5, z0: 0, z1: 5.5, floor: "#183560", pattern: "tiles",
+    slots: [[2.2, 0.45, 0.56], [4.4, 0.45, 0.56], [3.3, 3.1, 0.46], [1.8, 4.8, 0], [4.8, 4.8, 0]] },
+  Ingresso: { x0: 5.5, x1: 8, z0: 0, z1: 5.5, floor: "#152e57", pattern: "tiles",
+    slots: [[6.7, 1.0, 0], [6.7, 2.6, 0], [6.7, 4.0, 0], [7.5, 3.3, 0]] },
+  Camera: { x0: -8, x1: -2, z0: -5.5, z1: 0, floor: "#132a50", pattern: "planks",
+    slots: [[-5.0, -0.8, 0], [-6.9, -4.95, 0.46], [-3.1, -4.95, 0.46], [-7.2, -1.6, 0], [-2.8, -1.0, 0]] },
+  Studio: { x0: -2, x1: 3, z0: -5.5, z1: 0, floor: "#11284c", pattern: "planks",
+    slots: [[-0.5, -5.0, 0.56], [1.5, -5.0, 0.56], [2.3, -2.2, 0], [-1.3, -2.6, 0], [0.5, -1.1, 0]] },
+  Bagno: { x0: 3, x1: 8, z0: -5.5, z1: 0, floor: "#1b3a66", pattern: "tiles",
+    slots: [[5.2, -1.3, 0], [3.9, -1.3, 0], [6.5, -1.3, 0]] },
+};
+const ROOM_ORDER = ["Soggiorno", "Cucina", "Ingresso", "Camera", "Studio", "Bagno"];
+// Same guess as core/network_map.py, for payloads that do not carry a room.
+const ROOM_FALLBACK = { PC: "Studio", TV: "Soggiorno", Telefono: "Soggiorno", Tablet: "Soggiorno", Stampante: "Studio", "Assistente vocale": "Cucina", "Dispositivo smart": "Cucina", Sconosciuto: "Ingresso" };
+const ROUTER_SPOT = [-6.5, 1.2, 0.36];
+const roomOf = (d) => (ROOMS[d.room] ? d.room : ROOM_FALLBACK[d.kind] || "Ingresso");
+const roomCentre = (name) => { const r = ROOMS[name]; return new THREE.Vector3((r.x0 + r.x1) / 2, 0, (r.z0 + r.z1) / 2); };
+
+const FURN = {
+  wall: new THREE.MeshStandardMaterial({ color: 0x5d79a3, roughness: 0.85 }),
+  wallTop: new THREE.MeshStandardMaterial({ color: 0x8fb0d8, roughness: 0.7 }),
+  wood: new THREE.MeshStandardMaterial({ color: 0x3a5884, roughness: 0.75 }),
+  soft: new THREE.MeshStandardMaterial({ color: 0x2a4c80, roughness: 0.95 }),
+  light: new THREE.MeshStandardMaterial({ color: 0x9db5d3, roughness: 0.6 }),
+  linen: new THREE.MeshStandardMaterial({ color: 0xc3d3e8, roughness: 0.9 }),
+  rug: new THREE.MeshStandardMaterial({ color: 0x24508c, roughness: 1 }),
+  leaf: new THREE.MeshStandardMaterial({ color: 0x1f5d78, roughness: 0.9, flatShading: true }),
+  trunk: new THREE.MeshStandardMaterial({ color: 0x2b3f5c, roughness: 0.9 }),
+};
+const box = (w, h, d, m, r = 0.04) => { const x = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001)), m); x.castShadow = true; x.receiveShadow = true; return x; };
+const put = (o, x, y, z) => { o.position.set(x, y, z); return o; };
+
+const house = new THREE.Group(); scene.add(house);
+const floors = new Map();   // room name -> floor mesh (also the click target of the room)
+const WALL_T = 0.14;
+// [x1, z1, x2, z2, height]: back walls are tall, inner walls medium, front walls low (cut-away).
+const WALLS = [
+  [-8, -5.5, 8, -5.5, 1.25], [-8, -5.5, -8, 5.5, 1.25],
+  [8, -5.5, 8, 5.5, 0.22], [-8, 5.5, 5.8, 5.5, 0.22], [7.3, 5.5, 8, 5.5, 0.22],
+  [-8, 0, -7.4, 0, 0.8], [-6.5, 0, -1.3, 0, 0.8], [-0.3, 0, 6.3, 0, 0.8], [7.3, 0, 8, 0, 0.8],
+  [-2, -5.5, -2, -2.3, 0.8], [-2, -1.2, -2, 0, 0.8], [3, -5.5, 3, 0, 0.8],
+  [1, 0, 1, 1.1, 0.8], [1, 4.1, 1, 5.5, 0.8], [5.5, 0, 5.5, 2.0, 0.8], [5.5, 3.3, 5.5, 5.5, 0.8],
+];
+function buildHouse() {
+  // ground, garden and a path to the door
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 90).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x0b1e3c, roughness: 1 }));
+  ground.position.y = -0.32; ground.receiveShadow = true; house.add(ground);
+  const glowPad = new THREE.Mesh(new THREE.PlaneGeometry(34, 26).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: radial, color: 0x2f7fd8, transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending }));
+  glowPad.position.y = -0.31; house.add(glowPad);
+  const path = box(1.4, 0.05, 3.2, new THREE.MeshStandardMaterial({ color: 0x23406a, roughness: 1 }), 0.02);
+  house.add(put(path, 6.55, -0.3, 7.3));
+  [[-10.5, -3.5, 1.1], [-10.2, 3.8, 0.9], [10.4, -4.2, 1.0], [-6.5, 8.2, 0.8], [11, 2.2, 0.75], [2.5, -8.2, 0.95], [-2.5, 8.3, 0.7]].forEach(([x, z, s]) => {
+    const t = new THREE.Group();
+    t.add(put(box(0.16, 0.7, 0.16, FURN.trunk, 0.03), 0, 0.35, 0));
+    const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(0.75, 0), FURN.leaf); crown.castShadow = true;
+    t.add(put(crown, 0, 1.2, 0));
+    t.scale.setScalar(s); t.position.set(x, -0.32, z); house.add(t);
+  });
+  // base slab with a cyan edge
+  const slab = box(16.6, 0.32, 11.6, new THREE.MeshStandardMaterial({ color: 0x0e2550, roughness: 0.7 }), 0.08);
+  house.add(put(slab, 0, -0.16, 0));
+  const edge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(16.6, 0.001, 11.6)), new THREE.LineBasicMaterial({ color: glow(ACCENT, 0.9), transparent: true, opacity: 0.6 }));
+  edge.position.y = -0.31; house.add(edge);
+  // floors
+  for (const name of ROOM_ORDER) {
+    const r = ROOMS[name], w = r.x1 - r.x0, d = r.z1 - r.z0;
+    const tex = floorTexture(r.floor, r.pattern); tex.repeat.set(w / 2.2, d / 2.2);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, emissive: new THREE.Color(ACCENT), emissiveIntensity: 0 }));
+    floor.position.set((r.x0 + r.x1) / 2, 0.002, (r.z0 + r.z1) / 2); floor.receiveShadow = true;
+    floor.userData.room = name; house.add(floor); floors.set(name, floor);
+  }
+  // walls, with a light top so the plan reads clearly from above
+  for (const [x1, z1, x2, z2, h] of WALLS) {
+    const len = Math.hypot(x2 - x1, z2 - z1) + WALL_T, along = x1 === x2;
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(along ? WALL_T : len, h, along ? len : WALL_T), FURN.wall);
+    wall.castShadow = wall.receiveShadow = true;
+    wall.position.set((x1 + x2) / 2, h / 2, (z1 + z2) / 2); house.add(wall);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(along ? WALL_T + 0.01 : len + 0.01, 0.02, along ? len + 0.01 : WALL_T + 0.01), FURN.wallTop);
+    top.position.set(wall.position.x, h + 0.01, wall.position.z); house.add(top);
+  }
+  buildFurniture();
 }
-function buildPlatform() {
-  platform.clear();
-  const w = layout.w + 0.5, d = layout.d + 0.5;
-  const slab = new THREE.Mesh(new RoundedBoxGeometry(w, 0.4, d, 4, 0.35),
-    new THREE.MeshStandardMaterial({ color: 0x0b2350, metalness: 0.1, roughness: 0.6 }));
-  slab.position.set(layout.cx, -0.2, layout.cz); slab.receiveShadow = true; platform.add(slab);
-  const grid = new THREE.GridHelper(Math.max(w, d), Math.round(Math.max(w, d) / 0.9), 0x1f4a94, 0x142c5a);
-  grid.position.set(layout.cx, 0.005, layout.cz); grid.scale.set(w / Math.max(w, d), 1, d / Math.max(w, d));
-  grid.material.transparent = true; grid.material.opacity = 0.6; platform.add(grid);
-  const edge = new THREE.LineLoop(roundedLoop(w - 0.04, d - 0.04, 0.33, 0.01), new THREE.LineBasicMaterial({ color: 0x2f6fc0 }));
-  edge.position.set(layout.cx, 0, layout.cz); platform.add(edge);
-  const halo = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.6, d * 1.6).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: radial, color: 0x2f7fd8, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }));
-  halo.position.set(layout.cx, -0.42, layout.cz); platform.add(halo);
+function buildFurniture() {
+  const f = new THREE.Group(); house.add(f);
+  // living room: rug, sofa, coffee table, TV cabinet, console for the router
+  const rug = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 2.6).rotateX(-Math.PI / 2), FURN.rug); rug.receiveShadow = true; f.add(put(rug, -3.6, 0.01, 2.7));
+  f.add(put(box(3.4, 0.36, 0.95, FURN.soft, 0.1), -3.6, 0.18, 4.55));
+  f.add(put(box(3.4, 0.55, 0.28, FURN.soft, 0.1), -3.6, 0.42, 4.98));
+  for (const x of [-5.2, -2.0]) f.add(put(box(0.28, 0.48, 0.95, FURN.soft, 0.1), x, 0.3, 4.6));
+  f.add(put(box(1.3, 0.32, 0.7, FURN.wood), -3.6, 0.16, 2.6));
+  f.add(put(box(2.4, 0.3, 0.5, FURN.wood), -3.6, 0.15, 0.4));
+  f.add(put(box(2.1, 0.36, 1.25, FURN.wood), ROUTER_SPOT[0], 0.18, ROUTER_SPOT[1]));
+  // kitchen: counter along the wall, table with chairs
+  f.add(put(box(4.2, 0.56, 0.75, FURN.light, 0.03), 3.25, 0.28, 0.45));
+  f.add(put(box(1.0, 0.02, 0.5, new THREE.MeshStandardMaterial({ color: 0x0c1a30, roughness: 0.3, metalness: 0.6 })), 3.3, 0.57, 0.45));
+  f.add(put(box(1.8, 0.46, 1.1, FURN.wood), 3.3, 0.23, 3.1));
+  for (const [x, z] of [[2.1, 3.1], [4.5, 3.1]]) f.add(put(box(0.45, 0.3, 0.45, FURN.soft, 0.06), x, 0.15, z));
+  // hall: doormat and a shoe cabinet
+  f.add(put(box(1.2, 0.02, 0.7, FURN.rug, 0.01), 6.55, 0.01, 4.9));
+  f.add(put(box(0.5, 0.55, 1.3, FURN.wood), 7.6, 0.28, 1.4));
+  // bedroom: bed, pillows, nightstands, wardrobe
+  f.add(put(box(2.7, 0.42, 3.2, FURN.wood, 0.06), -5.0, 0.21, -3.75));
+  f.add(put(box(2.6, 0.14, 3.0, FURN.linen, 0.06), -5.0, 0.48, -3.7));
+  f.add(put(box(2.4, 0.18, 1.6, FURN.soft, 0.06), -5.0, 0.56, -2.95));
+  f.add(put(box(2.9, 0.95, 0.16, FURN.wood), -5.0, 0.48, -5.34));
+  for (const x of [-5.6, -4.4]) f.add(put(box(0.95, 0.16, 0.5, FURN.linen, 0.07), x, 0.62, -4.8));
+  for (const x of [-6.9, -3.1]) f.add(put(box(0.6, 0.46, 0.55, FURN.wood), x, 0.23, -4.95));
+  f.add(put(box(0.6, 1.1, 2.0, FURN.light, 0.03), -7.6, 0.55, -2.0));
+  // study: desk, chair, shelf
+  f.add(put(box(3.6, 0.56, 0.95, FURN.wood), 0.5, 0.28, -4.95));
+  f.add(put(box(0.6, 0.42, 0.6, FURN.soft, 0.08), 0.5, 0.21, -3.85));
+  f.add(put(box(0.5, 1.0, 1.6, FURN.light, 0.03), 2.6, 0.5, -4.4));
+  // bathroom: bathtub, sink, shower tray
+  f.add(put(box(1.1, 0.55, 2.4, FURN.linen, 0.12), 7.3, 0.28, -4.1));
+  f.add(put(box(0.9, 0.12, 2.1, new THREE.MeshStandardMaterial({ color: 0x5f8cc0, roughness: 0.2, metalness: 0.2 }), 0.06), 7.3, 0.5, -4.1));
+  f.add(put(box(1.0, 0.75, 0.55, FURN.linen, 0.06), 4.1, 0.38, -5.1));
+  f.add(put(box(0.5, 0.45, 0.6, FURN.linen, 0.12), 5.4, 0.23, -5.1));
 }
+buildHouse();
 
 // -------------------------------------------------------------------- devices
 const MAT = {
@@ -237,163 +351,87 @@ function makeDevice(kind, scale = 1.4) {
   return { group, model, highlight };
 }
 
-// -------------------------------------------------------------------- holo panels
-// Floating glass panels with the real numbers of the network, drawn on a canvas.
-const PANEL_W = 640, PANEL_H = 400;
-function panelFrame(g, title) {
-  g.clearRect(0, 0, PANEL_W, PANEL_H);
-  const bg = g.createLinearGradient(0, 0, 0, PANEL_H);
-  bg.addColorStop(0, "rgba(16,38,77,0.9)"); bg.addColorStop(1, "rgba(6,13,28,0.88)");
-  rrect(g, 6, 6, PANEL_W - 12, PANEL_H - 12, 22); g.fillStyle = bg; g.fill();
-  g.lineWidth = 2; g.strokeStyle = "rgba(92,200,255,0.45)"; g.stroke();
-  g.fillStyle = "rgba(111,214,255,0.95)"; g.font = "600 30px Segoe UI, system-ui, sans-serif"; g.fillText(title.toUpperCase(), 40, 68);
-}
-const PANELS = [
-  { title: "Dispositivi", draw(g) {
-    g.fillStyle = "#fff"; g.font = "700 150px Segoe UI, system-ui, sans-serif"; g.fillText(String(info.total || 0), 36, 230);
-    g.font = "500 30px Segoe UI, system-ui, sans-serif"; g.fillStyle = "rgba(190,215,240,0.85)";
-    g.fillText(info.subnet ? `rete ${info.subnet}` : "rete locale", 40, 290);
-    g.fillStyle = info.flagged ? hex(FLAGGED) : hex(ONLINE);
-    g.fillText(info.flagged ? `${info.flagged} da controllare` : "nessun avviso", 40, 340);
-  } },
-  { title: "In linea", draw(g) {
-    const total = info.total || 0, online = info.online || 0, f = total ? Math.min(1, online / total) : 0;
-    g.lineWidth = 26; g.lineCap = "round";
-    g.strokeStyle = "rgba(47,111,192,0.45)"; g.beginPath(); g.arc(470, 225, 110, 0, Math.PI * 2); g.stroke();
-    g.strokeStyle = hex(ONLINE); g.beginPath(); g.arc(470, 225, 110, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); g.stroke();
-    g.fillStyle = "#fff"; g.font = "700 64px Segoe UI, system-ui, sans-serif"; g.textAlign = "center"; g.fillText(`${Math.round(f * 100)}%`, 470, 248); g.textAlign = "left";
-    g.font = "700 120px Segoe UI, system-ui, sans-serif"; g.fillText(String(online), 40, 230);
-    g.font = "500 30px Segoe UI, system-ui, sans-serif"; g.fillStyle = "rgba(190,215,240,0.85)"; g.fillText(`su ${total}`, 44, 290);
-  } },
-  { title: "Per tipo", draw(g) {
-    const counts = KIND_ORDER.map((k) => [k, [...nodes.values()].filter((r) => r.data.kind === k).length]).filter(([, n]) => n);
-    const max = Math.max(1, ...counts.map(([, n]) => n));
-    const n = Math.max(1, counts.length), bw = Math.min(70, 520 / n - 14);
-    counts.forEach(([k, c], i) => {
-      const x = 46 + i * (bw + 14), bh = (c / max) * 200, y = 330 - bh;
-      const grad = g.createLinearGradient(0, y, 0, 330);
-      grad.addColorStop(0, hex(KIND_COLOR[k])); grad.addColorStop(1, "rgba(31,74,148,0.35)");
-      g.fillStyle = grad; rrect(g, x, y, bw, bh, 8); g.fill();
-      g.fillStyle = "#fff"; g.font = "700 26px Segoe UI, system-ui, sans-serif"; g.textAlign = "center"; g.fillText(String(c), x + bw / 2, y - 10);
-      g.fillStyle = "rgba(190,215,240,0.8)"; g.font = "500 20px Segoe UI, system-ui, sans-serif"; g.fillText(({ Telefono: "Tel", Tablet: "Tab", Stampante: "Stamp", "Assistente vocale": "Voce", "Dispositivo smart": "Smart", Sconosciuto: "?" })[k] || k, x + bw / 2, 362);
-      g.textAlign = "left";
-    });
-  } },
-];
-const panelGroup = new THREE.Group(); scene.add(panelGroup);
-const panelMeshes = PANELS.map((p) => {
-  const c = document.createElement("canvas"); c.width = PANEL_W; c.height = PANEL_H;
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 2.25), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
-  const beam = new THREE.Mesh(new THREE.PlaneGeometry(0.03, 1), new THREE.MeshBasicMaterial({ color: 0x5cc8ff, transparent: true, opacity: 0.4 }));
-  panelGroup.add(mesh, beam);
-  return { ...p, canvas: c, texture: t, mesh, beam };
-});
-function drawPanels() {
-  panelMeshes.forEach((p) => { const g = p.canvas.getContext("2d"); panelFrame(g, p.title); p.draw(g); p.texture.needsUpdate = true; });
-}
-function placePanels() {
-  const z = layout.hubZ - 1.2, y = 2.6;
-  panelMeshes.forEach((p, i) => {
-    const x = (i - 1) * 4.0 * Math.cos(YAW), dz = -(i - 1) * 4.0 * Math.sin(YAW);
-    p.mesh.position.set(x, y, z + dz);
-    p.beam.position.set(x, y / 2 - 0.5, z + dz); p.beam.scale.y = y - 1;
-  });
-}
-
 // -------------------------------------------------------------------- state
 const nodeGroup = new THREE.Group(); scene.add(nodeGroup);
 const linkGroup = new THREE.Group(); scene.add(linkGroup);
-const busGroup = new THREE.Group(); scene.add(busGroup);
 let hub = null;
 const nodes = new Map();
 let info = {};
 let selectedMac = "";
+let selectedRoom = "";
 let hoverMac = "";
+let hoverRoom = "";
 let message = "";
-let filter = "all";
-let layout = { w: 8, d: 8, cx: 0, cz: 0, hubZ: 0, busZ: [], places: new Map() };
+let filter = "rooms";   // rooms | all | flag | room
 const startedAt = performance.now();
 
 const labels = document.getElementById("labels");
 const el = (id) => document.getElementById(id);
 const stateColor = (d) => (d.flagged ? FLAGGED : d.online ? ONLINE : OFFLINE);
 
-function arrange(list) {
-  const sorted = [...list].sort((a, b) => {
-    const ka = KIND_ORDER.indexOf(a.kind), kb = KIND_ORDER.indexOf(b.kind);
-    return (ka < 0 ? 99 : ka) - (kb < 0 ? 99 : kb) || String(a.name).localeCompare(String(b.name));
-  });
-  const n = sorted.length;
-  const cols = Math.max(1, Math.min(5, Math.ceil(Math.sqrt(n * 1.7))));
-  const rows = Math.max(1, Math.ceil(n / cols));
-  const hubZ = -HUB_GAP - ((rows - 1) * SPACING_Z) / 2;
-  const places = new Map();
-  sorted.forEach((d, i) => {
-    const row = Math.floor(i / cols), inRow = Math.min(cols, n - row * cols), col = i % cols;
-    places.set(d.mac, { x: (col - (inRow - 1) / 2) * SPACING_X, z: hubZ + HUB_GAP + row * SPACING_Z, row });
-  });
-  const busZ = Array.from({ length: rows }, (_, r) => hubZ + HUB_GAP + r * SPACING_Z - 1.45);
-  layout = { w: (cols - 1) * SPACING_X + 3.2, d: HUB_GAP + (rows - 1) * SPACING_Z + 3.4, cx: 0, cz: hubZ + (HUB_GAP + (rows - 1) * SPACING_Z) / 2, hubZ, busZ, places };
+// Free spots of a room, then a simple grid when a room is crowded.
+function spotsFor(name, count) {
+  const r = ROOMS[name], spots = r.slots.slice(0, count);
+  for (let i = spots.length; i < count; i++) {
+    const j = i - r.slots.length, cols = 3;
+    spots.push([r.x0 + 0.9 + (j % cols) * ((r.x1 - r.x0 - 1.8) / (cols - 1)), r.z1 - 0.9 - Math.floor(j / cols) * 1.4, 0]);
+  }
+  return spots;
 }
+function arrange(list) {
+  const places = new Map(), byRoom = new Map(ROOM_ORDER.map((n) => [n, []]));
+  // screens and computers take the best spot of a room (in front of the sofa, at the desk...)
+  const rank = { TV: 0, PC: 1, Stampante: 2 };
+  const sorted = [...list].sort((a, b) => (rank[a.kind] ?? 5) - (rank[b.kind] ?? 5) || String(a.name).localeCompare(String(b.name)));
+  sorted.forEach((d) => byRoom.get(roomOf(d)).push(d));
+  for (const [name, members] of byRoom) spotsFor(name, members.length).forEach(([x, z, y], i) => places.set(members[i].mac, { x, y, z, room: name }));
+  return { places, byRoom };
+}
+let layout = { places: new Map(), byRoom: new Map() };
 
-function makeLabel() {
+function makeLabel(cls = "") {
   const t = document.createElement("div");
-  t.className = "tag";
+  t.className = "tag " + cls;
   t.innerHTML = "<i></i><b></b><em></em>";
   labels.appendChild(t);
   return t;
 }
 const short = (text) => (text.length > 18 ? text.slice(0, 17) + "…" : text);
+const roomTags = new Map(ROOM_ORDER.map((name) => {
+  const t = document.createElement("div");
+  t.className = "roomtag"; t.innerHTML = "<b></b><span></span>";
+  t.querySelector("b").textContent = name;
+  labels.appendChild(t);
+  return [name, t];
+}));
 
 function buildNode(data) {
-  const device = makeDevice(data.kind);
-  const pick = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.4, 1.6), new THREE.MeshBasicMaterial({ visible: false }));
-  pick.position.y = 0.6; pick.userData.mac = data.mac; device.group.add(pick);
+  const device = makeDevice(data.kind, SCALE);
+  const pick = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.2, 1.3), new THREE.MeshBasicMaterial({ visible: false }));
+  pick.position.y = 0.5; pick.userData.mac = data.mac; device.group.add(pick);
   nodeGroup.add(device.group);
-  return { data, device, group: device.group, pick, label: makeLabel(), born: performance.now(), link: null, pulse: null, lift: 0 };
+  return { data, device, group: device.group, pick, label: makeLabel(), born: performance.now(), link: null, pulse: null, lift: 0, base: 0 };
 }
 function disposeNode(rec) { nodeGroup.remove(rec.group); rec.label.remove(); dropLink(rec); }
 function dropLink(rec) { if (rec.link) { linkGroup.remove(rec.link); linkGroup.remove(rec.pulse); rec.link = rec.pulse = null; } }
 
-function line(points, color, opacity = 1) {
-  return new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity }));
-}
-function buildBus() {
-  busGroup.clear();
-  const places = [...layout.places.values()];
-  if (!places.length) return;
-  const y = 0.02, last = layout.busZ[layout.busZ.length - 1], c = 0x2f6fc0;
-  busGroup.add(line([new THREE.Vector3(0, y, layout.hubZ + 0.9), new THREE.Vector3(0, y, last)], c));
-  layout.busZ.forEach((z, r) => {
-    const xs = places.filter((p) => p.row === r).map((p) => p.x);
-    busGroup.add(line([new THREE.Vector3(Math.min(0, ...xs), y, z), new THREE.Vector3(Math.max(0, ...xs), y, z)], c));
-    const node = new THREE.Mesh(new THREE.CircleGeometry(0.1, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x5cc8ff }));
-    node.position.set(0, y + 0.01, z); busGroup.add(node);
-  });
-}
+// A thin arc from the router over the walls down to the device: the Wi-Fi or cable link.
 function buildLink(rec) {
-  const place = layout.places.get(rec.data.mac);
-  const y = 0.02, bz = layout.busZ[place.row];
-  const path = [new THREE.Vector3(0, y, layout.hubZ + 0.9), new THREE.Vector3(0, y, bz), new THREE.Vector3(place.x, y, bz), new THREE.Vector3(place.x, y, place.z - 0.6)];
-  const group = new THREE.Group();
-  group.add(line([path[2], path[3]], stateColor(rec.data), rec.data.online ? 1 : 0.6));
-  const pulse = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 12), new THREE.MeshBasicMaterial({ color: glow(ACCENT, 1.6) }));
+  const a = new THREE.Vector3(ROUTER_SPOT[0], ROUTER_SPOT[2] + 0.55, ROUTER_SPOT[1]);
+  const b = rec.group.position.clone().setY(rec.base + 0.75);
+  const mid = a.clone().lerp(b, 0.5); mid.y = Math.max(a.y, b.y) + 1.2 + a.distanceTo(b) * 0.12;
+  const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
+  const color = stateColor(rec.data);
+  const link = new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getPoints(48)),
+    new THREE.LineBasicMaterial({ color: rec.data.online ? glow(color === ONLINE ? ACCENT : color, 0.9) : color, transparent: true, opacity: rec.data.online ? 0.55 : 0.25 }));
+  const pulse = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 12), new THREE.MeshBasicMaterial({ color: glow(ACCENT, 1.8) }));
   pulse.visible = false;
-  linkGroup.add(group); linkGroup.add(pulse);
-  const lengths = path.slice(1).map((p, i) => p.distanceTo(path[i]));
-  Object.assign(rec, { link: group, pulse, path, lengths, total: lengths.reduce((a, b) => a + b, 0) });
-}
-function pointAt(rec, u) {
-  let d = u * rec.total;
-  for (let i = 0; i < rec.lengths.length; i++) {
-    if (d <= rec.lengths[i] || i === rec.lengths.length - 1) return rec.pulse.position.lerpVectors(rec.path[i], rec.path[i + 1], Math.min(1, d / (rec.lengths[i] || 1)));
-    d -= rec.lengths[i];
-  }
+  linkGroup.add(link); linkGroup.add(pulse);
+  Object.assign(rec, { link, pulse, curve });
 }
 
 function applyState(rec) {
-  const d = rec.data, t = rec.label, c = stateColor(d);
+  const d = rec.data, t = rec.label;
   t.querySelector("b").textContent = short(d.name);
   t.querySelector("em").textContent = d.ip || "";
   t.classList.toggle("flagged", !!d.flagged);
@@ -402,14 +440,13 @@ function applyState(rec) {
 }
 
 function buildHub(data) {
-  const device = makeDevice("Router", 1.45);
-  device.highlight.material.opacity = 0.18;
-  device.group.position.set(0, 0, layout.hubZ);
-  const pick = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.2, 1.8), new THREE.MeshBasicMaterial({ visible: false }));
-  pick.position.y = 0.5; pick.userData.mac = data.mac; device.group.add(pick);
+  const device = makeDevice("Router", 1.0);
+  device.highlight.material.opacity = 0.2;
+  device.group.position.set(ROUTER_SPOT[0], ROUTER_SPOT[2], ROUTER_SPOT[1]);
+  const pick = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.0, 1.3), new THREE.MeshBasicMaterial({ visible: false }));
+  pick.position.y = 0.4; pick.userData.mac = data.mac; device.group.add(pick);
   scene.add(device.group);
-  const label = makeLabel();
-  label.classList.add("hubtag");
+  const label = makeLabel("hubtag");
   label.querySelector("b").textContent = "Router";
   label.querySelector("em").textContent = data.ip || "";
   hub = { device, group: device.group, pick, label, data };
@@ -418,9 +455,7 @@ function buildHub(data) {
 function setScene(payload) {
   info = payload.info || {};
   const incoming = payload.nodes || [];
-  arrange(incoming);
-  buildPlatform();
-  buildBus();
+  layout = arrange(incoming);
   const seen = new Set();
   incoming.forEach((data) => {
     seen.add(data.mac);
@@ -433,15 +468,17 @@ function setScene(payload) {
     }
     rec.data = data;
     const spot = layout.places.get(data.mac);
-    rec.group.position.set(spot.x, 0, spot.z);
-    dropLink(rec); buildLink(rec); applyState(rec);
+    rec.base = spot.y;
+    rec.group.position.set(spot.x, spot.y, spot.z);
+    dropLink(rec);
+    if (payload.router) buildLink(rec);
+    applyState(rec);
   });
   for (const [mac, rec] of nodes) if (!seen.has(mac)) { disposeNode(rec); nodes.delete(mac); }
   if (hub) { scene.remove(hub.group); hub.label.remove(); hub = null; }
   if (payload.router) buildHub(payload.router);
   if (selectedMac && !nodes.has(selectedMac) && !(payload.router && payload.router.mac === selectedMac)) selectedMac = "";
-  panelGroup.visible = !!(payload.router || incoming.length);
-  placePanels(); drawPanels();
+  renderTop();
   renderPanel();
   resize();
 }
@@ -462,7 +499,8 @@ function why(d, isRouter) {
   if (d.online) return `In linea, visto ${ago(d.last_seen)}.`;
   return `Non risponde: ultimo avvistamento ${ago(d.last_seen)}.`;
 }
-function matches(d) { return filter === "all" || (filter === "flag" && d.flagged) || (filter === "off" && !d.online); }
+const devicesIn = (name) => (layout.byRoom.get(name) || []);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 function cardFor(d, isRouter) {
   const c = document.createElement("div");
@@ -476,42 +514,88 @@ function cardFor(d, isRouter) {
   c.querySelector(".name").textContent = d.name;
   c.querySelector(".chip").textContent = kind;
   c.querySelector(".why").textContent = why(d, isRouter);
-  const rows = [["Indirizzo", d.ip || "—"], ["MAC", d.mac], ["Produttore", d.randomized ? "MAC casuale (privacy del telefono)" : d.vendor || "sconosciuto"],
+  const room = isRouter ? "Soggiorno" : roomOf(d);
+  const rows = [["Stanza", `${room} (stima)`], ["Indirizzo", d.ip || "—"], ["MAC", d.mac], ["Produttore", d.randomized ? "MAC casuale (privacy del telefono)" : d.vendor || "sconosciuto"],
     ["Tipo", d.estimated ? `${d.kind} (stima)` : kind], ["Primo avvistamento", d.first_seen ? ago(d.first_seen) : "—"], ["Ultimo avvistamento", d.last_seen ? ago(d.last_seen) : "—"]];
   const dl = c.querySelector(".more");
   rows.forEach(([k, v]) => { const dt = document.createElement("dt"), dd = document.createElement("dd"); dt.textContent = k; dd.textContent = v; dl.append(dt, dd); });
-  if (d.estimated) { const n = document.createElement("div"); n.className = "note"; n.textContent = "Il tipo è una stima fatta da nome e produttore: puoi correggerlo."; dl.append(n); }
+  const note = document.createElement("div"); note.className = "note";
+  note.textContent = "MEDUSA non sa dove si trova davvero un dispositivo: la stanza è una stima fatta dal tipo." + (d.estimated ? " Anche il tipo è una stima da nome e produttore." : "");
+  dl.append(note);
   c.addEventListener("click", () => choose(d.mac === selectedMac ? "" : d.mac));
+  return c;
+}
+function roomCard(name) {
+  const list = devicesIn(name), withHub = name === "Soggiorno" && hub;
+  const flagged = list.filter((d) => d.flagged).length, off = list.filter((d) => !d.online).length;
+  const total = list.length + (withHub ? 1 : 0);
+  const c = document.createElement("div");
+  c.className = "card room" + (name === selectedRoom ? " selected" : "");
+  const color = flagged ? FLAGGED : total === 0 ? OFFLINE : off === total ? OFFLINE : ONLINE;
+  c.style.setProperty("--bar", hex(color));
+  const state = flagged ? "AVVISO" : total === 0 ? "VUOTA" : off ? `${total - off}/${total}` : "OK";
+  c.innerHTML = `<div class="row"><span class="name"></span><span class="state">${state}</span><span class="count">${total}</span></div><div class="why"></div>`;
+  c.querySelector(".name").textContent = name;
+  const names = [...(withHub ? ["Router"] : []), ...list.map((d) => d.name)];
+  c.querySelector(".why").textContent = total === 0 ? "Nessun dispositivo stimato qui."
+    : flagged ? `Da controllare: ${list.filter((d) => d.flagged).map((d) => d.name).join(", ")}.` : names.join(" · ");
+  c.addEventListener("click", () => chooseRoom(name));
   return c;
 }
 function renderPanel() {
   const cards = el("cards");
   cards.replaceChildren();
   let count = 0;
-  if (hub && filter === "all") { cards.append(cardFor(hub.data, true)); count++; }
-  const list = [...nodes.values()].map((r) => r.data).filter(matches);
-  list.sort((a, b) => (b.flagged ? 1 : 0) - (a.flagged ? 1 : 0) || (b.online ? 1 : 0) - (a.online ? 1 : 0) || String(a.name).localeCompare(String(b.name)));
-  list.forEach((d) => { cards.append(cardFor(d, false)); count++; });
-  if (!count) { const none = document.createElement("div"); none.id = "none"; none.textContent = filter === "all" ? "Nessun dispositivo ancora." : "Nessun dispositivo in questa categoria."; cards.append(none); }
-  el("sub").textContent = [info.subnet ? `Rete ${info.subnet}` : "La tua rete", info.router_ip ? `Router ${info.router_ip}` : ""].filter(Boolean).join("  ·  ");
+  if (filter === "rooms") {
+    ROOM_ORDER.forEach((name) => { cards.append(roomCard(name)); count++; });
+  } else {
+    if (filter === "room") {
+      const head = document.createElement("button");
+      head.id = "back"; head.textContent = `‹  Tutte le stanze  ·  ${selectedRoom}`;
+      head.addEventListener("click", () => { setFilter("rooms"); chooseRoom(""); });
+      cards.append(head);
+    }
+    const showHub = hub && (filter === "all" || (filter === "room" && selectedRoom === "Soggiorno"));
+    if (showHub) { cards.append(cardFor(hub.data, true)); count++; }
+    const list = [...nodes.values()].map((r) => r.data)
+      .filter((d) => filter === "all" || (filter === "flag" && (d.flagged || !d.online)) || (filter === "room" && roomOf(d) === selectedRoom));
+    list.sort((a, b) => (b.flagged ? 1 : 0) - (a.flagged ? 1 : 0) || (b.online ? 1 : 0) - (a.online ? 1 : 0) || String(a.name).localeCompare(String(b.name)));
+    list.forEach((d) => { cards.append(cardFor(d, false)); count++; });
+  }
+  if (!count) {
+    const none = document.createElement("div"); none.id = "none";
+    none.textContent = filter === "flag" ? "Niente da controllare: tutti i dispositivi sono noti e in linea." : "Nessun dispositivo qui.";
+    cards.append(none);
+  }
   el("empty").textContent = message;
-  el("empty").style.display = !hub && nodes.size === 0 ? "flex" : "none";
+  el("empty").style.display = !hub && nodes.size === 0 && message ? "flex" : "none";
 }
-document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => {
-  filter = b.dataset.f;
-  document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("on", x === b));
+function renderTop() {
+  el("sub").textContent = [info.subnet ? `Rete ${info.subnet}` : "La tua rete", info.router_ip ? `Router ${info.router_ip}` : ""].filter(Boolean).join("  ·  ");
+  const total = info.total || 0, online = info.online || 0, flagged = info.flagged || 0;
+  el("pills").innerHTML = "";
+  [[plural(total, "DISPOSITIVO", "DISPOSITIVI"), ""], [`${online} IN LINEA`, "ok"], [flagged ? `${flagged} DA CONTROLLARE` : "NESSUN AVVISO", flagged ? "warn" : "ok"]].forEach(([text, cls]) => {
+    if (!total && cls) return;
+    const p = document.createElement("span"); p.className = "pill " + cls; p.textContent = text; el("pills").append(p);
+  });
+}
+function setFilter(f) {
+  filter = f;
+  document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("on", x.dataset.f === f));
   renderPanel();
-}));
+}
+document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => { setFilter(b.dataset.f); if (b.dataset.f !== "room") chooseRoom("", false); }));
 
 // ------------------------------------------------------------------- camera
+const HOUSE_W = 19, HOUSE_D = 14;
 const cam = { yaw: YAW, pitch: PITCH, zoom: 1, focus: new THREE.Vector3(), tyaw: YAW, tpitch: PITCH, tzoom: 1, tfocus: new THREE.Vector3() };
-const centre = () => new THREE.Vector3(layout.cx, 0.9, layout.cz);
+const centre = () => new THREE.Vector3(0.4, 0.3, 0.2);
 function fitHalfHeight() {
   const aspect = camera.aspect || 1;
   const c = Math.abs(Math.cos(YAW)), s = Math.abs(Math.sin(YAW));
-  const screenW = Math.max(layout.w * c + layout.d * s, 10.5) + 1.0;
-  const screenH = (layout.w * s + layout.d * c) * Math.sin(PITCH) + 4.6;
-  return Math.max(screenH / 2, screenW / 2 / aspect);
+  const screenW = HOUSE_W * c + HOUSE_D * s;
+  const screenH = (HOUSE_W * s + HOUSE_D * c) * Math.sin(PITCH) + 2.2;
+  return Math.max(screenH / 2, screenW / 2 / aspect) * 0.94;
 }
 function resize() {
   const w = stage.clientWidth || 800, h = stage.clientHeight || 500;
@@ -522,7 +606,7 @@ function resize() {
   const hh = fitHalfHeight();
   Object.assign(camera, { left: -hh * camera.aspect, right: hh * camera.aspect, top: hh, bottom: -hh });
   camera.updateProjectionMatrix();
-  if (!selectedMac) cam.tfocus.copy(centre());
+  if (!selectedMac && !selectedRoom) cam.tfocus.copy(centre());
 }
 new ResizeObserver(resize).observe(stage);
 
@@ -536,7 +620,9 @@ function pick(event) {
   ray.setFromCamera(pointer, camera);
   const targets = [...[...nodes.values()].map((r) => r.pick), ...(hub ? [hub.pick] : [])];
   const hit = ray.intersectObjects(targets, false)[0];
-  return hit ? hit.object.userData.mac : "";
+  if (hit) return { mac: hit.object.userData.mac, room: "" };
+  const floor = ray.intersectObjects([...floors.values()], false)[0];
+  return { mac: "", room: floor ? floor.object.userData.room : "" };
 }
 const dom = renderer.domElement;
 dom.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY, moved: false }; dom.setPointerCapture(e.pointerId); });
@@ -544,46 +630,96 @@ dom.addEventListener("pointermove", (e) => {
   if (drag) {
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
-    if (drag.moved) { cam.tyaw -= dx * 0.006; cam.tpitch = THREE.MathUtils.clamp(cam.tpitch + dy * 0.004, 0.35, 1.2); drag.x = e.clientX; drag.y = e.clientY; }
+    if (drag.moved) { cam.tyaw -= dx * 0.006; cam.tpitch = THREE.MathUtils.clamp(cam.tpitch + dy * 0.004, 0.45, 1.3); drag.x = e.clientX; drag.y = e.clientY; }
     return;
   }
-  const mac = pick(e);
-  if (mac !== hoverMac) { hoverMac = mac; dom.style.cursor = mac ? "pointer" : "grab"; }
+  const hit = pick(e);
+  hoverMac = hit.mac; hoverRoom = hit.room;
+  dom.style.cursor = hit.mac || hit.room ? "pointer" : "grab";
 });
-dom.addEventListener("pointerup", (e) => { const was = drag && drag.moved; drag = null; if (!was) choose(pick(e)); });
-dom.addEventListener("pointerleave", () => { hoverMac = ""; });
+dom.addEventListener("pointerup", (e) => {
+  const was = drag && drag.moved; drag = null;
+  if (was) return;
+  const hit = pick(e);
+  if (hit.mac) choose(hit.mac);
+  else if (hit.room && hit.room !== selectedRoom) chooseRoom(hit.room);
+  else { choose(""); chooseRoom(""); if (filter === "room") setFilter("rooms"); }
+});
+dom.addEventListener("pointerleave", () => { hoverMac = ""; hoverRoom = ""; });
 dom.addEventListener("wheel", (e) => { e.preventDefault(); cam.tzoom = THREE.MathUtils.clamp(cam.tzoom * (1 - e.deltaY * 0.001), 0.7, 3); }, { passive: false });
 window.addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft") cam.tyaw += 0.12;
   if (e.key === "ArrowRight") cam.tyaw -= 0.12;
-  if (e.key === "Escape") choose("");
+  if (e.key === "Escape") { choose(""); chooseRoom(""); if (filter === "room") setFilter("rooms"); }
 });
 function choose(mac) {
   selectedMac = mac;
   emit("select", mac);
-  const rec = nodes.get(mac);
-  cam.tfocus.copy(rec ? rec.group.position.clone().lerp(centre(), 0.45).setY(0.6) : centre());
-  cam.tzoom = rec ? 1.3 : 1;
-  document.querySelectorAll(".card").forEach((c) => c.classList.toggle("selected", c.dataset.mac === mac));
+  const rec = nodes.get(mac) || (hub && hub.data.mac === mac ? hub : null);
+  if (rec) {
+    cam.tfocus.copy(rec.group.position.clone().setY(0.6)); cam.tzoom = 1.6;
+    if (filter === "rooms") setFilter("all");
+  } else if (!selectedRoom) { cam.tfocus.copy(centre()); cam.tzoom = 1; }
+  document.querySelectorAll(".card").forEach((c) => c.classList.toggle("selected", !!mac && c.dataset.mac === mac));
   const chosen = document.querySelector(".card.selected");
   if (chosen) chosen.scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" });
+}
+function chooseRoom(name, list = true) {
+  selectedRoom = name;
+  if (name) {
+    selectedMac = ""; emit("select", "");
+    cam.tfocus.copy(roomCentre(name).setY(0.4));
+    const r = ROOMS[name]; cam.tzoom = Math.min(2.2, 15 / Math.max(r.x1 - r.x0, (r.z1 - r.z0) * 1.3));
+    if (list) setFilter("room");
+  } else if (!selectedMac) { cam.tfocus.copy(centre()); cam.tzoom = 1; }
 }
 
 // -------------------------------------------------------------------- loop
 const ease = (t) => 1 - Math.pow(1 - t, 3);
 const tmp = new THREE.Vector3();
 const HEIGHT = { PC: 1.0, TV: 1.1, Telefono: 0.85, Tablet: 0.75, Stampante: 0.55, "Assistente vocale": 0.62, "Dispositivo smart": 0.78, Sconosciuto: 0.6, Router: 1.05 };
+function toScreen(position, top) {
+  tmp.copy(position); tmp.y += top; tmp.project(camera);
+  const w = stage.clientWidth, h = stage.clientHeight;
+  return { x: (tmp.x * 0.5 + 0.5) * w, y: (-tmp.y * 0.5 + 0.5) * h, z: tmp.z };
+}
+const labelScale = () => Math.max(0.7, Math.min(1, ((stage.clientWidth / (camera.right - camera.left)) * camera.zoom * 2.6) / 150));
 function project(obj, top, node) {
   // the label floats just above the device: `top` is the height of its model in scene units
   obj.getWorldPosition(tmp);
-  tmp.y += top;
-  tmp.project(camera);
-  const w = stage.clientWidth, h = stage.clientHeight;
-  const unit = (w / (camera.right - camera.left)) * camera.zoom;
-  const k = Math.max(0.62, Math.min(1, (unit * SPACING_X * 0.9) / 150));
-  const x = (tmp.x * 0.5 + 0.5) * w, y = (-tmp.y * 0.5 + 0.5) * h - 6;
-  node.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%) scale(${k.toFixed(3)})`;
-  node.style.zIndex = String(Math.round((1 - tmp.z) * 1000));
+  const p = toScreen(tmp.clone(), top);
+  node.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y - 6)}px) translate(-50%, -100%) scale(${labelScale().toFixed(3)})`;
+  node.style.zIndex = String(Math.round((1 - p.z) * 1000));
+}
+// Room names sit on a free corner of their room: the first corner whose tag does not cover a
+// device label (or another room name) is used, and kept while it stays free.
+const boxOf = (node) => { const r = node.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; };
+const hits = (a, b) => a.l < b.r + 4 && a.r > b.l - 4 && a.t < b.b + 4 && a.b > b.t - 4;
+function placeRoomTags() {
+  const origin = stage.getBoundingClientRect();
+  const taken = [...(hub ? [hub.label] : []), ...[...nodes.values()].map((r) => r.label)].map(boxOf);
+  for (const [name, t] of roomTags) {
+    const r = ROOMS[name], i = 0.3;
+    const front = [[r.x0 + i, r.z1 - i], [r.x1 - i, r.z1 - i]], back = [[r.x0 + i, r.z0 + 1.1], [r.x1 - i, r.z0 + 1.1]];
+    // rooms at the back are seen over a wall: their front corners hide behind it
+    const corners = [...(r.z0 < 0 ? [...back, ...front] : [...front, ...back]), [(r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2]];
+    const w = t.offsetWidth, h = t.offsetHeight;
+    const boxAt = (c) => {
+      const p = toScreen(new THREE.Vector3(c[0], 0, c[1]), 0.02);
+      const x = p.x - (c[0] > (r.x0 + r.x1) / 2 + 0.1 ? w : c[0] < (r.x0 + r.x1) / 2 - 0.1 ? 0 : w / 2);
+      return { x, y: p.y - h, box: { l: origin.left + x, r: origin.left + x + w, t: origin.top + p.y - h, b: origin.top + p.y } };
+    };
+    const order = [t._corner || 0, ...corners.keys()];
+    let best = null;
+    for (const k of order) { const c = boxAt(corners[k]); if (!taken.some((b) => hits(b, c.box))) { best = c; t._corner = k; break; } }
+    if (!best) best = boxAt(corners[t._corner || 0]);
+    taken.push(best.box);
+    t.style.transform = `translate(${Math.round(best.x)}px, ${Math.round(best.y)}px)`;
+    const total = devicesIn(name).length + (name === "Soggiorno" && hub ? 1 : 0);
+    t.querySelector("span").textContent = String(total);
+    t.classList.toggle("flagged", devicesIn(name).some((d) => d.flagged));
+    t.classList.toggle("on", name === selectedRoom || name === hoverRoom);
+  }
 }
 
 function animate(now) {
@@ -597,29 +733,34 @@ function animate(now) {
   camera.position.set(cam.focus.x + Math.sin(cam.yaw) * Math.cos(cam.pitch) * d, cam.focus.y + Math.sin(cam.pitch) * d, cam.focus.z + Math.cos(cam.yaw) * Math.cos(cam.pitch) * d);
   camera.lookAt(cam.focus);
 
-  panelMeshes.forEach((p, i) => { p.mesh.rotation.y = cam.yaw; p.mesh.position.y = 2.6 + (reduceMotion ? 0 : Math.sin(t * 1.1 + i) * 0.06); });
+  for (const [name, floor] of floors) {
+    const target = name === selectedRoom ? 0.16 : name === hoverRoom ? 0.08 : 0;
+    floor.material.emissiveIntensity += (target - floor.material.emissiveIntensity) * 0.15;
+  }
   if (hub) {
     hub.device.model.traverse((o) => { if (o.userData.blink !== undefined) o.material.color.copy(glow(o.userData.blink === 3 ? ACCENT : ONLINE, 1.2 + Math.max(0, Math.sin(t * 3 + o.userData.blink)) * 1.4)); });
-    project(hub.group, HEIGHT.Router * 1.45, hub.label);
+    project(hub.group, HEIGHT.Router, hub.label);
     hub.label.classList.toggle("selected", selectedMac === hub.data.mac);
   }
   for (const rec of nodes.values()) {
     const age = Math.max(0, Math.min(1, (now - rec.born) / 500));
     const sel = rec.data.mac === selectedMac, hov = rec.data.mac === hoverMac;
-    rec.lift += ((sel ? 0.35 : hov ? 0.18 : 0) - rec.lift) * 0.15;
-    rec.group.position.y = rec.lift;
+    rec.lift += ((sel ? 0.3 : hov ? 0.15 : 0) - rec.lift) * 0.15;
+    rec.group.position.y = rec.base + rec.lift;
     rec.group.scale.setScalar(Math.max(0.001, ease(age)));
-    const base = rec.data.flagged ? 0.18 + (reduceMotion ? 0 : 0.1 * Math.sin(t * 3)) : 0;
-    rec.device.highlight.material.opacity += ((sel ? 0.5 : hov ? 0.3 : base) - rec.device.highlight.material.opacity) * 0.2;
+    const base = rec.data.flagged ? 0.2 + (reduceMotion ? 0 : 0.12 * Math.sin(t * 3)) : 0;
+    rec.device.highlight.material.opacity += ((sel ? 0.55 : hov ? 0.3 : base) - rec.device.highlight.material.opacity) * 0.2;
     if (rec.data.online && !reduceMotion && rec.link) {
-      const phase = t * 0.12 + rec.path[3].x * 0.05 + rec.path[3].z * 0.03;
-      pointAt(rec, phase - Math.floor(phase)); rec.pulse.visible = age >= 1;
+      const phase = t * 0.35 + rec.group.position.x * 0.07 + rec.group.position.z * 0.05;
+      rec.pulse.position.copy(rec.curve.getPoint(phase - Math.floor(phase))); rec.pulse.visible = age >= 1;
     } else if (rec.pulse) rec.pulse.visible = false;
-    rec.label.style.opacity = String(Math.min(1, age * 1.5) * (rec.data.online ? 1 : 0.7));
+    if (rec.link) rec.link.material.opacity = (rec.data.online ? 0.5 : 0.22) + (sel || hov ? 0.4 : 0);
+    rec.label.style.opacity = String(Math.min(1, age * 1.5) * (rec.data.online ? 1 : 0.75));
     rec.label.classList.toggle("selected", sel);
     rec.label.classList.toggle("hover", hov);
-    project(rec.group, (HEIGHT[rec.data.kind] || 0.8) * 1.4 + rec.lift, rec.label);
+    project(rec.group, (HEIGHT[rec.data.kind] || 0.8) * SCALE, rec.label);
   }
+  placeRoomTags();
   if (composer) composer.render(); else renderer.render(scene, camera);
 }
 
@@ -629,6 +770,8 @@ window.MedusaMap = {
   select(mac) { choose(mac || ""); },
   ready: true,
 };
+renderTop();
+renderPanel();
 resize();
 requestAnimationFrame(animate);
 emit("ready");

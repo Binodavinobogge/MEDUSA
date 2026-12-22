@@ -22,6 +22,35 @@ KIND_ORDER = ("PC", "Telefono", "Tablet", "TV", "Assistente vocale",
               "Dispositivo smart", "Stampante", "Sconosciuto")
 
 
+# Rooms of the house view.  MEDUSA cannot know where a device really is: the room is a
+# guess from the kind, written on the map as a guess.  Devices of the same kind are spread
+# over their rooms in turn (first TV in the living room, second in the bedroom...).
+ROOMS = ("Soggiorno", "Cucina", "Ingresso", "Camera", "Studio", "Bagno")
+ROOM_CHOICES = {
+    "Router": ("Soggiorno",),
+    "PC": ("Studio", "Camera"),
+    "TV": ("Soggiorno", "Camera"),
+    "Telefono": ("Soggiorno", "Camera"),
+    "Tablet": ("Soggiorno", "Camera"),
+    "Stampante": ("Studio",),
+    "Assistente vocale": ("Cucina", "Soggiorno"),
+    "Dispositivo smart": ("Cucina", "Ingresso", "Bagno"),
+    "Sconosciuto": ("Ingresso",),  # not recognised yet: it waits at the door
+}
+
+
+def assign_rooms(kinds: list[str]) -> list[str]:
+    """One room per device, in the same order as ``kinds``."""
+    seen: dict[str, int] = {}
+    rooms = []
+    for kind in kinds:
+        choices = ROOM_CHOICES.get(kind, ROOM_CHOICES["Sconosciuto"])
+        index = seen.get(kind, 0)
+        seen[kind] = index + 1
+        rooms.append(choices[index % len(choices)])
+    return rooms
+
+
 def effective_kind(device: dict) -> str:
     """The kind the user chose, otherwise the automatic guess."""
     if device.get("is_gateway"):
@@ -137,9 +166,15 @@ def scene_payload(data: dict) -> dict:
             "first_seen": device.get("first_seen"), "last_seen": device.get("last_seen"),
         }
 
-    nodes = [{**entry(n["device"]), "flagged": n["flagged"], "angle": n["angle"], "radius": n["radius"]}
-             for n in arranged["nodes"]]
-    router = entry(arranged["router"]) if arranged["router"] else None
+    # "Questo PC" picks its room first, so it lands at the desk in the study.
+    order = sorted(range(len(arranged["nodes"])), key=lambda i: not arranged["nodes"][i]["device"].get("is_self"))
+    guessed = assign_rooms([effective_kind(arranged["nodes"][i]["device"]) for i in order])
+    rooms = [""] * len(order)
+    for i, room in zip(order, guessed):
+        rooms[i] = room
+    nodes = [{**entry(n["device"]), "flagged": n["flagged"], "angle": n["angle"], "radius": n["radius"], "room": room}
+             for n, room in zip(arranged["nodes"], rooms)]
+    router = {**entry(arranged["router"]), "room": ROOM_CHOICES["Router"][0]} if arranged["router"] else None
     return {"info": summarize(devices, flagged), "router": router, "nodes": nodes, "hidden": arranged["hidden"]}
 
 

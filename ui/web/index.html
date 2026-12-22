@@ -39,7 +39,14 @@
   .tag.hubtag { border-color: var(--cyan); }
   .tag.hubtag em, .tag.hover em, .tag.selected em { display: inline; }
 
-  #topbar { position: absolute; left: 14px; right: 14px; top: 14px; display: flex; align-items: center; gap: 12px;
+  .roomtag { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 7px; white-space: nowrap; pointer-events: none;
+    padding: 4px 9px; border-radius: 8px; background: rgba(9,20,41,.72); border: 1px solid rgba(92,200,255,.18); color: var(--ink2); }
+  .roomtag b { font-size: 10px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; }
+  .roomtag span { font-size: 10px; font-weight: 700; color: var(--cyan); font-variant-numeric: tabular-nums; }
+  .roomtag.on { color: var(--ink); border-color: var(--cyan); background: rgba(16,38,77,.9); }
+  .roomtag.flagged span { color: var(--coral); }
+
+  #topbar { position: absolute; z-index: 5; left: 14px; right: 14px; top: 14px; display: flex; align-items: center; gap: 12px;
     padding: 9px 12px; border-radius: 16px; background: var(--glass); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0,0,0,.35); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); pointer-events: none; }
   #logo { width: 34px; height: 34px; border-radius: 10px; background: #0c1c3b; border: 1px solid rgba(92,200,255,.55); display: grid; place-items: center;
     color: var(--cyan); font-weight: 800; font-size: 16px; }
@@ -71,6 +78,12 @@
   .card .chip { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; font-size: 10px; letter-spacing: .06em; color: var(--ink2);
     border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; text-transform: uppercase; flex: none; }
   .card .state { margin-left: auto; flex: none; font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; font-size: 11.5px; font-weight: 700; color: var(--bar, var(--green)); }
+  .card .count { flex: none; font-size: 20px; font-weight: 700; min-width: 22px; text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .card.room .state { margin-left: auto; font-size: 10.5px; }
+  .card.room .chip { text-transform: none; }
+  #back { flex: none; text-align: left; background: none; border: 1px solid var(--line); border-radius: 10px; color: var(--ink2); font: inherit; font-size: 12px;
+    padding: 8px 12px; cursor: pointer; }
+  #back:hover { color: var(--ink); border-color: var(--cyan); }
   .card .why { margin-top: 4px; font-size: 12px; line-height: 1.4; color: var(--ink2); }
   .card .more { display: none; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); grid-template-columns: auto 1fr; gap: 5px 12px; font-size: 12px; }
   .card.selected .more { display: grid; }
@@ -91,15 +104,15 @@
     <div id="topbar">
       <div id="logo">M</div>
       <div><div id="brand">MEDUSA</div><div id="sub"></div></div>
-      
+      <div id="pills"></div>
     </div>
     <div id="empty"></div>
   </div>
   <aside id="panel">
     <div id="tabs">
-      <button data-f="all" class="on">Tutti</button>
+      <button data-f="rooms" class="on">Stanze</button>
+      <button data-f="all">Dispositivi</button>
       <button data-f="flag">Controllare</button>
-      <button data-f="off">Non visti</button>
     </div>
     <div id="cards"></div>
   </aside>
