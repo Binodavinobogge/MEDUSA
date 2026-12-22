@@ -359,6 +359,16 @@ class ScenePayloadTests(unittest.TestCase):
         self.assertEqual(sum(1 for n in again['nodes'] if n['flagged']), 1)
         self.assertEqual(again['info']['total'], len(HOME))
 
+    def test_rooms_are_guessed_from_the_kind_and_spread(self):
+        rooms = network_map.assign_rooms(['TV', 'PC', 'TV', 'Sconosciuto', 'PC', 'Stampante', 'Boh'])
+        self.assertEqual(rooms, ['Soggiorno', 'Studio', 'Camera', 'Ingresso', 'Camera', 'Studio', 'Ingresso'])
+        self.assertTrue(set(rooms) <= set(network_map.ROOMS))
+
+    def test_payload_has_a_room_for_every_device(self):
+        payload = network_map.scene_payload({'devices': HOME, 'flagged': set()})
+        self.assertEqual(payload['router']['room'], 'Soggiorno')
+        self.assertTrue(all(n['room'] in network_map.ROOMS for n in payload['nodes']))
+
     def test_payload_without_router(self):
         payload = network_map.scene_payload({'devices': HOME[1:], 'flagged': set()})
         self.assertIsNone(payload['router'])
